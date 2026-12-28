@@ -226,6 +226,11 @@ pub enum ClientControlMsg {
         image_data_url: Option<String>,
         image_name: Option<String>,
     },
+    #[serde(rename_all = "camelCase")]
+    PokeUser {
+        target_user_id: u32,
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -234,6 +239,12 @@ pub enum ServerControlMsg {
     #[serde(rename_all = "camelCase")]
     AuthChallenge {
         challenge_hex: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Poked {
+        from_user_id: u32,
+        from_nick: String,
+        message: String,
     },
     #[serde(rename_all = "camelCase")]
     Welcome {

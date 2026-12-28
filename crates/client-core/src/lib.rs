@@ -101,6 +101,7 @@ pub enum SfxKind {
     DeafenOff,
     ChatMsg,
     Alert,
+    Poke,
 }
 
 #[derive(Debug, Clone)]
@@ -362,6 +363,10 @@ pub enum ClientCommand {
         image_data_url: Option<String>,
         image_name: Option<String>,
     },
+    PokeUser {
+        target_user_id: u32,
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -374,6 +379,11 @@ pub struct PeerAudioLevel {
 
 #[derive(Debug, Clone)]
 pub enum ClientEvent {
+    Poked {
+        from_user_id: u32,
+        from_nick: String,
+        message: String,
+    },
     AudioStateChanged { muted: bool, deafened: bool },
     Connected {
         server_addr: String,
@@ -460,6 +470,7 @@ fn synth_sfx(kind: SfxKind, sample_rate: u32) -> Vec<f32> {
         SfxKind::DeafenOff => (380.0, 560.0, 95.0),
         SfxKind::ChatMsg => (920.0, 920.0, 60.0),
         SfxKind::Alert => (260.0, 210.0, 180.0),
+        SfxKind::Poke => (1180.0, 1480.0, 260.0),
     };
     let n = ((sample_rate as f32 * dur_ms) / 1000.0).max(1.0) as usize;
     let mut out = Vec::with_capacity(n);
@@ -1101,6 +1112,11 @@ pub async fn run_voice_session(
                             scope, text, image_data_url, image_name,
                         });
                     }
+                    ClientCommand::PokeUser { target_user_id, message } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::PokeUser {
+                            target_user_id, message,
+                        });
+                    }
                 }
             }
             ctrl_opt = in_ctrl_rx.recv() => {
@@ -1110,6 +1126,9 @@ pub async fn run_voice_session(
                 };
                 match msg {
                     ServerControlMsg::AuthChallenge { .. } | ServerControlMsg::Welcome { .. } => {}
+                    ServerControlMsg::Poked { from_user_id, from_nick, message } => {
+                        let _ = event_tx.send(ClientEvent::Poked { from_user_id, from_nick, message });
+                    }
                     ServerControlMsg::StateUpdated { channels, users } => {
                         let _ = event_tx.send(ClientEvent::StateUpdated { channels, users });
                     }

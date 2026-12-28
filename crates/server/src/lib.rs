@@ -1268,6 +1268,33 @@ async fn handle_client(
                     }
                 }
             }
+            ClientControlMsg::PokeUser {
+                target_user_id,
+                message,
+            } => {
+                if !chat_rl.allow() {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.chat_rate_limit"),
+                    });
+                    continue;
+                }
+                if target_user_id == user_id {
+                    continue;
+                }
+                let clean_msg = sanitize_str(&message, 120);
+                let st = lock_state(&state);
+                if let Some(target) = st.clients.get(&target_user_id) {
+                    target.send_or_drop(ServerControlMsg::Poked {
+                        from_user_id: user_id,
+                        from_nick: assigned_nick.clone(),
+                        message: clean_msg,
+                    });
+                } else {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.user_not_found"),
+                    });
+                }
+            }
             ClientControlMsg::SendChat {
                 scope,
                 text,

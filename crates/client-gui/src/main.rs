@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod updater;
-const DEFAULT_RELAY_ADDR: &str = "185.242.135.73:8799";
+const DEFAULT_RELAY_ADDR: &str = "relay.squadtalk.eu:8799";
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -419,6 +419,7 @@ fn play_sfx(kind: String, state: State<'_, AppState>) -> Result<(), String> {
         "deafen_off" => SfxKind::DeafenOff,
         "chat_msg" => SfxKind::ChatMsg,
         "alert" => SfxKind::Alert,
+        "poke" => SfxKind::Poke,
         _ => return Ok(()),
     };
     send_cmd(&state, ClientCommand::PlaySfx(sfx))
@@ -574,6 +575,20 @@ fn connect(
                     if let Some(v) = visual {
                         update_tray_visual(&app_for_ev, &tray_ref, v);
                     }
+                }
+                ClientEvent::Poked { from_user_id, from_nick, message } => {
+                    let s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.session_id == session_id {
+                        let _ = app_for_ev.emit(
+                            "squadtalk://poked",
+                            serde_json::json!({
+                                "from_user_id": from_user_id,
+                                "from_nick": from_nick,
+                                "message": message
+                            }),
+                        );
+                    }
+                    drop(s);
                 }
                 ClientEvent::StateUpdated { channels, users } => {
                     let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
@@ -1320,6 +1335,21 @@ fn set_peer_gain(sender_id: u32, gain: f32, state: State<'_, AppState>) -> Resul
 }
 
 #[tauri::command]
+fn poke_user(
+    target_user_id: u32,
+    message: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::PokeUser {
+            target_user_id,
+            message,
+        },
+    )
+}
+
+#[tauri::command]
 fn send_chat(
     scope: ChatScope,
     text: String,
@@ -1507,7 +1537,8 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             p2p_status,
             p2p_leave,
             open_external_url,
-            send_chat
+            send_chat,
+            poke_user
         ])
         .run(tauri::generate_context!())
         .expect("Error starting SquadTalk");

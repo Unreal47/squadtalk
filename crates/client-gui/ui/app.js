@@ -861,6 +861,8 @@ function buildContextMenuForRow(kind, id) {
         if (!u) return null;
         const currentGain = state.savedGains.get(u.userId) ?? 1.0;
         const items = [
+            { label: "Zaczep (Poke)", action: () => window.pokeUser?.(u.userId, u.nick) },
+            { sep: true },
             currentGain > 0
                 ? { label: "Wycisz u mnie (0%)", action: () => setPeerGain(u.userId, 0) }
                 : { label: t("ctx.resetVolume"), action: () => setPeerGain(u.userId, 1.0) },
@@ -2990,3 +2992,63 @@ if (document.readyState === "loading") {
 } else {
   setTimeout(autoCheckUpdateOnStartup, 2000);
 }
+
+// === SquadTalk Poke notifications ===
+(function initSquadTalkPoke() {
+  const getInvoke = () => window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  const getListen = () => window.__TAURI__?.event?.listen;
+
+  function showPokeToast(fromNick, message) {
+    let container = document.getElementById("st-poke-toast-container");
+    if (!container) {
+      container = document.createElement("div");
+      container.id = "st-poke-toast-container";
+      container.style.cssText = "position:fixed;top:18px;right:18px;z-index:10050;display:flex;flex-direction:column;gap:8px;pointer-events:none;";
+      document.body.appendChild(container);
+    }
+    const toast = document.createElement("div");
+    toast.style.cssText = "background:#1e293b;color:#f8fafc;border:1px solid #f59e0b;border-left:4px solid #f59e0b;padding:12px 16px;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,0.45);min-width:240px;max-width:340px;font-family:inherit;pointer-events:auto;";
+    const title = document.createElement("div");
+    title.style.cssText = "font-weight:700;font-size:13px;color:#fbbf24;margin-bottom:4px;";
+    title.textContent = "Poke od: " + (fromNick || "Użytkownik");
+    const body = document.createElement("div");
+    body.style.cssText = "font-size:13px;opacity:0.95;word-break:break-word;";
+    body.textContent = message || "Zaczepił(a) Cię!";
+    toast.appendChild(title);
+    toast.appendChild(body);
+    toast.onclick = () => toast.remove();
+    container.appendChild(toast);
+    setTimeout(() => { if (toast.parentNode) toast.remove(); }, 6000);
+  }
+
+  window.pokeUser = async function pokeUser(targetUserId, nick) {
+    const invoke = getInvoke();
+    if (!invoke) return;
+    const msg = window.prompt("Wyślij Poke do " + (nick || ("ID " + targetUserId)) + ":", "Hej!");
+    if (msg === null) return;
+    try {
+      await invoke("poke_user", { targetUserId: Number(targetUserId), message: msg.trim() });
+    } catch (err) {
+      console.error("[poke] send failed:", err);
+      showPokeToast("Błąd Poke", String(err));
+    }
+  };
+
+  function bindListener() {
+    const listen = getListen();
+    if (!listen) {
+      setTimeout(bindListener, 500);
+      return;
+    }
+    listen("squadtalk://poked", (event) => {
+      const p = event?.payload || {};
+      const invoke = getInvoke();
+      if (invoke) {
+        invoke("play_sfx", { kind: "poke" }).catch((e) => console.warn("[poke] sfx err:", e));
+      }
+      showPokeToast(p.from_nick, p.message);
+    }).catch((e) => console.error("[poke] listen err:", e));
+  }
+
+  bindListener();
+})();
