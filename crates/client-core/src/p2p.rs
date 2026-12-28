@@ -362,6 +362,7 @@ impl P2pSession {
 #[derive(Debug, Clone)]
 pub enum P2pCmd {
     Stop,
+    UpdateAudio(crate::AudioSettings),
 }
 
 #[derive(Clone)]
@@ -371,6 +372,9 @@ pub struct P2pSessionHandle {
 }
 
 impl P2pSessionHandle {
+    pub fn update_audio(&self, settings: crate::AudioSettings) {
+        let _ = self.cmd_tx.send(P2pCmd::UpdateAudio(settings));
+    }
     pub fn snapshot(&self) -> P2pSessionStatus {
         self.status.lock().map(|g| g.clone()).unwrap_or_else(|_| P2pSessionStatus {
             room_code: String::new(),
@@ -386,12 +390,12 @@ impl P2pSessionHandle {
     }
 }
 
-pub fn spawn_p2p_session(
-    mut session: P2pSession,
-    is_host: bool,
-    room_name: String,
-    has_password: bool,
-    local_nick: String,
+pub fn spawn_p2p_session(
+    mut session: P2pSession,
+    is_host: bool,
+    room_name: String,
+    has_password: bool,
+    local_nick: String,
 ) -> P2pSessionHandle {
     use cpal::traits::StreamTrait;
     use dsp_audio::{OpusDecoder, OpusEncoder};
@@ -430,13 +434,13 @@ pub fn spawn_p2p_session(
             key_pkt[4..36].copy_from_slice(&local_pub);
 
             let mut e2ee: Option<E2eeSession> = None;
-            let mut local_sas: Option<String> = None;
-            let mut peer_nick: Option<String> = None;
-            let clean_nick = local_nick.trim();
-            let nick_bytes = clean_nick.as_bytes();
-            let nick_len = nick_bytes.len().min(32);
-            let mut nick_pkt = Vec::with_capacity(4 + nick_len);
-            nick_pkt.extend_from_slice(NICK_MAGIC);
+            let mut local_sas: Option<String> = None;
+            let mut peer_nick: Option<String> = None;
+            let clean_nick = local_nick.trim();
+            let nick_bytes = clean_nick.as_bytes();
+            let nick_len = nick_bytes.len().min(32);
+            let mut nick_pkt = Vec::with_capacity(4 + nick_len);
+            nick_pkt.extend_from_slice(NICK_MAGIC);
             nick_pkt.extend_from_slice(&nick_bytes[..nick_len]);
             let mut seq: u32 = 0;
 
@@ -463,6 +467,8 @@ pub fn spawn_p2p_session(
             let mut pcm_in = [0.0f32; 960];
             let mut pcm_out = [0.0f32; 960];
             let mut opus_buf = [0u8; MAX_UDP_PACKET];
+            let mut p2p_audio_cfg = crate::AudioSettings::default();
+            let mut tx_hold_frames: u8 = 0;
 
             let mut audio_tick = tokio::time::interval(Duration::from_millis(20));
             let mut punch_tick = tokio::time::interval(Duration::from_millis(250));
@@ -472,21 +478,38 @@ pub fn spawn_p2p_session(
                     _ = audio_tick.tick() => {
                         if let (Some(rx), Some(enc)) = (mic_rx.as_mut(), encoder.as_mut()) {
                             if rx.slots() >= 960 {
+                                let mut sum_sq = 0.0f32;
                                 for s in pcm_in.iter_mut() {
-                                    *s = rx.pop().unwrap_or(0.0);
+                                    let v = rx.pop().unwrap_or(0.0);
+                                    *s = v;
+                                    sum_sq += v * v;
                                 }
-                                if let Ok(len) = enc.encode(&pcm_in, &mut opus_buf) {
-                                    if let Some(sec) = e2ee.as_ref() {
-                                        seq = seq.wrapping_add(1);
-                                        if let Ok(ct) = sec.encrypt_frame(local_sender_id, seq as u64, &opus_buf[..len]) {
-                                            let mut pkt = Vec::with_capacity(8 + ct.len());
-                                            pkt.extend_from_slice(ENC_MAGIC);
-                                            pkt.extend_from_slice(&seq.to_le_bytes());
-                                            pkt.extend_from_slice(&ct);
-                                            let _ = session.send_payload(&pkt).await;
+                                let rms = (sum_sq / pcm_in.len() as f32).sqrt();
+                                let ptt_down = p2p_audio_cfg.ptt_enabled && crate::is_ptt_key_pressed(p2p_audio_cfg.ptt_vkey);
+
+                                if p2p_audio_cfg.ptt_enabled {
+                                    if ptt_down {
+                                        tx_hold_frames = crate::PTT_HOLD_FRAMES;
+                                    }
+                                } else if p2p_audio_cfg.vad_threshold <= 0.0001 || rms >= p2p_audio_cfg.vad_threshold {
+                                    tx_hold_frames = crate::VAD_HOLD_FRAMES;
+                                }
+
+                                if tx_hold_frames > 0 {
+                                    tx_hold_frames -= 1;
+                                    if let Ok(len) = enc.encode(&pcm_in, &mut opus_buf) {
+                                        if let Some(sec) = e2ee.as_ref() {
+                                            seq = seq.wrapping_add(1);
+                                            if let Ok(ct) = sec.encrypt_frame(local_sender_id, seq as u64, &opus_buf[..len]) {
+                                                let mut pkt = Vec::with_capacity(8 + ct.len());
+                                                pkt.extend_from_slice(ENC_MAGIC);
+                                                pkt.extend_from_slice(&seq.to_le_bytes());
+                                                pkt.extend_from_slice(&ct);
+                                                let _ = session.send_payload(&pkt).await;
+                                            }
+                                        } else {
+                                            let _ = session.send_payload(&opus_buf[..len]).await;
                                         }
-                                    } else {
-                                        let _ = session.send_payload(&opus_buf[..len]).await;
                                     }
                                 }
                             }
@@ -515,23 +538,26 @@ pub fn spawn_p2p_session(
                     cmd = cmd_rx.recv() => {
                         match cmd {
                             Some(P2pCmd::Stop) | None => break,
+                            Some(P2pCmd::UpdateAudio(cfg)) => {
+                                p2p_audio_cfg = cfg;
+                            }
                         }
                     }
                     res = session.recv_event() => {
                         if let Ok(Some(payload)) = res {
-                            if payload.len() > 4 && &payload[..4] == NICK_MAGIC {
-                                if let Ok(s) = std::str::from_utf8(&payload[4..]) {
-                                    let trimmed = s.trim();
-                                    if !trimmed.is_empty() {
-                                        let is_new = peer_nick.is_none();
-                                        peer_nick = Some(trimmed.chars().take(32).collect());
-                                        if is_new {
-                                            eprintln!("[P2P] RX STNK: {trimmed}");
-                                            let _ = session.send_payload(&key_pkt).await;
-                                            if nick_pkt.len() > 4 { let _ = session.send_payload(&nick_pkt).await; }
-                                        }
-                                    }
-                                }
+                            if payload.len() > 4 && &payload[..4] == NICK_MAGIC {
+                                if let Ok(s) = std::str::from_utf8(&payload[4..]) {
+                                    let trimmed = s.trim();
+                                    if !trimmed.is_empty() {
+                                        let is_new = peer_nick.is_none();
+                                        peer_nick = Some(trimmed.chars().take(32).collect());
+                                        if is_new {
+                                            eprintln!("[P2P] RX STNK: {trimmed}");
+                                            let _ = session.send_payload(&key_pkt).await;
+                                            if nick_pkt.len() > 4 { let _ = session.send_payload(&nick_pkt).await; }
+                                        }
+                                    }
+                                }
                             } else if payload.len() == 36 && &payload[..4] == KEY_MAGIC {
                                 let mut peer_pub = [0u8; 32];
                                 peer_pub.copy_from_slice(&payload[4..36]);
@@ -555,8 +581,10 @@ pub fn spawn_p2p_session(
                                 {
                                     if let Ok(pt) = sec.decrypt_frame(peer_sender_id, rx_seq as u64, &payload[8..]) {
                                         if let Ok(n) = dec.decode(&pt, &mut pcm_out, false) {
+                                            const P2P_RX_GAIN: f32 = 2.0;
                                             for &sample in &pcm_out[..n] {
-                                                rs.push(sample, |out_s| {
+                                                let boosted = (sample * P2P_RX_GAIN).tanh();
+                                                rs.push(boosted, |out_s| {
                                                     let _ = tx.push(out_s);
                                                 });
                                             }
@@ -567,8 +595,10 @@ pub fn spawn_p2p_session(
                                 (decoder.as_mut(), spk_tx.as_mut(), out_resampler.as_mut())
                             {
                                 if let Ok(n) = dec.decode(&payload, &mut pcm_out, false) {
+                                    const P2P_RX_GAIN: f32 = 2.0;
                                     for &sample in &pcm_out[..n] {
-                                        rs.push(sample, |out_s| {
+                                        let boosted = (sample * P2P_RX_GAIN).tanh();
+                                        rs.push(boosted, |out_s| {
                                             let _ = tx.push(out_s);
                                         });
                                     }

@@ -316,6 +316,7 @@ struct ChatSyncDto {
 
 struct AppState {
     p2p_session: Arc<Mutex<Option<client_core::p2p::P2pSessionHandle>>>,
+    last_audio: Mutex<AudioSettings>,
     local_mic_test: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
     next_id: Mutex<u64>,
     next_log_seq: Arc<Mutex<u64>>,
@@ -393,7 +394,16 @@ fn update_audio_settings(
     settings: AudioSettingsDto,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::UpdateAudioSettings(settings.into()))
+    let cfg: AudioSettings = settings.into();
+    if let Ok(mut la) = state.last_audio.lock() {
+        *la = cfg.clone();
+    }
+    if let Ok(g) = state.p2p_session.lock() {
+        if let Some(handle) = g.as_ref() {
+            handle.update_audio(cfg.clone());
+        }
+    }
+    send_cmd(&state, ClientCommand::UpdateAudioSettings(cfg))
 }
 
 #[tauri::command]
@@ -450,6 +460,9 @@ fn connect(
         .join("identity.key");
 
     let audio_settings: AudioSettings = audio.map(Into::into).unwrap_or_default();
+    if let Ok(mut la) = state.last_audio.lock() {
+        *la = audio_settings.clone();
+    }
 
     let session_id = {
         let mut g = state.next_id.lock().unwrap_or_else(|e| e.into_inner());
@@ -1091,6 +1104,9 @@ async fn p2p_start_host(
         .await
         .map_err(|e| e.to_string())?;
     let handle = client_core::p2p::spawn_p2p_session(session, true, rname, has_password, nick.unwrap_or_default());
+    if let Ok(la) = state.last_audio.lock() {
+        handle.update_audio(la.clone());
+    }
 
     if let Ok(mut g) = state.p2p_session.lock() {
         if let Some(old) = g.take() { old.stop(); }
@@ -1117,6 +1133,9 @@ async fn p2p_join_room(
         .await
         .map_err(|e| e.to_string())?;
     let handle = client_core::p2p::spawn_p2p_session(session, false, String::new(), false, nick.unwrap_or_default());
+    if let Ok(la) = state.last_audio.lock() {
+        handle.update_audio(la.clone());
+    }
 
     if let Ok(mut g) = state.p2p_session.lock() {
         if let Some(old) = g.take() { old.stop(); }
@@ -1356,6 +1375,7 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
     tauri::Builder::default()
         .manage(AppState {
             p2p_session: Arc::new(Mutex::new(None)),
+            last_audio: Mutex::new(AudioSettings::default()),
             local_mic_test: Arc::new(Mutex::new(None)),
             next_id: Mutex::new(0),
             next_log_seq: Arc::new(Mutex::new(0)),
