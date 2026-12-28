@@ -1,3 +1,5 @@
+<img width="1920" height="1040" alt="image" src="https://github.com/user-attachments/assets/6acc9d41-07b1-4b70-9ac6-ba3c91c2da46" />
+
 # SquadTalk
 
 **Crisp team voice without the bloat.** SquadTalk is a lightweight desktop voice client built with **Rust** and **Tauri v2**, designed for squads, gaming sessions, and focused calls where low latency, clear audio controls, and a clutter-free interface matter more than corporate feature creep.
