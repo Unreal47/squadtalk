@@ -1,3 +1,20 @@
+function linkifyChatText(rawText) {
+    const escaped = String(rawText ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+
+    const urlRegex = /\b((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+    return escaped.replace(urlRegex, (match) => {
+        const clean = match.replace(/[.,!?;:)\]]+$/, "");
+        const tail = match.slice(clean.length);
+        const href = clean.startsWith("www.") ? `https://${clean}` : clean;
+        return `<a href="${href}" class="chat-link" data-external-url="${href}" target="_blank" rel="noopener noreferrer">${clean}</a>${tail}`;
+    });
+}
+
 const invoke = window.__TAURI__?.core?.invoke;
 const FAV_KEY = "va_favorites_v1";
 const AUDIO_KEY = "va_audio_settings_v1";
@@ -1620,7 +1637,7 @@ function renderBottom() {
             if (msg.text) {
                 const body = document.createElement("div");
                 body.className = "chat-body";
-                body.textContent = msg.text;
+                body.innerHTML = linkifyChatText(msg.text);
                 box.appendChild(body);
             }
 

@@ -1219,3 +1219,13 @@ html, body {
 .statusbar .status-group > span:last-child:not(.error-chip):not(.mode-chip):not(.tls-chip) {
     display: none !important;
 }
+
+.chat-link {
+    color: var(--accent, #14b8a6);
+    text-decoration: underline;
+    word-break: break-all;
+    cursor: pointer;
+}
+.chat-link:hover {
+    opacity: 0.85;
+}

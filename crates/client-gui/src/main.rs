@@ -1231,19 +1231,21 @@ fn relay_join_room(relay_addr: String, room_code: String) -> Result<String, Stri
         },
         Err(e) => Err(format!("Relay did not respond ({addr}): {e}")),
     }
-}
-
+}
+
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    const ALLOWED: &str = "https://buymeacoffee.com/squadtalk";
-    if url.trim() != ALLOWED {
+    let trimmed = url.trim();
+    if (!trimmed.starts_with("https://") && !trimmed.starts_with("http://"))
+        || trimmed.contains(['\r', '\n', '\0'])
+    {
         return Err("Niedozwolony URL".to_string());
     }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", ALLOWED])
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", trimmed])
             .creation_flags(0x08000000)
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -1251,14 +1253,14 @@ fn open_external_url(url: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .arg(ALLOWED)
+            .arg(trimmed)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         std::process::Command::new("xdg-open")
-            .arg(ALLOWED)
+            .arg(trimmed)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
