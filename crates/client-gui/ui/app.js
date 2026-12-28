@@ -2975,12 +2975,45 @@ function showUpdateModal(latestTag, currentVersion) {
   });
 }
 
+
+function showUpdateBanner(info) {
+  if (!info || !(info.has_update ?? info.available)) return;
+  if (document.getElementById("st-update-banner")) return;
+
+  const ver = info.latest_tag ?? info.latest_version ?? info.version ?? "nowa wersja";
+  const cur = info.current_version ?? "";
+  const bar = document.createElement("div");
+  bar.id = "st-update-banner";
+  bar.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:9999;display:flex;align-items:center;gap:10px;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;padding:10px 14px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-size:13px;";
+
+  const txt = document.createElement("span");
+  txt.textContent = cur ? `Dostępna nowa wersja ${ver} (masz ${cur})` : `Dostępna nowa wersja ${ver}`;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "Aktualizuj";
+  btn.style.cssText = "background:#0284c7;color:#fff;border:0;padding:5px 10px;border-radius:6px;cursor:pointer;font-weight:600;";
+  btn.onclick = () => {
+    bar.remove();
+    showUpdateModal(ver, cur);
+  };
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.textContent = "×";
+  closeBtn.style.cssText = "background:transparent;color:#94a3b8;border:0;font-size:16px;cursor:pointer;padding:0 4px;";
+  closeBtn.onclick = () => bar.remove();
+
+  bar.append(txt, btn, closeBtn);
+  document.body.appendChild(bar);
+}
+
 async function autoCheckUpdateOnStartup() {
   try {
     const info = await checkSquadTalkUpdate();
     if (info && (info.has_update ?? info.available)) {
       const ver = info.latest_tag ?? info.latest_version ?? info.version ?? "new version";
-      showUpdateModal(ver, info.current_version);
+      showUpdateBanner(info);
     }
   } catch (err) {
     console.warn("[auto-update] Startup check failed:", err);
