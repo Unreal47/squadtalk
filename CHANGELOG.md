@@ -3,6 +3,45 @@
 All notable changes to SquadTalk are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.4.0] - 2026-12-28
+
+### Added
+- **P2P Mode (Direct + Hole Punching + Relay Fallback):**
+  - Implemented `P2pSession` and `spawn_p2p_session` supporting UDP hole punching (`STPP` / `STPA` probe/ack packets) with automatic fallback to the UDP relay (`STR1`) after 2.5 s without an ACK, plus 20 s keepalive pings.
+  - Added **End-to-End Encryption (E2EE)** via `X25519` key exchange (`STEK`) with `SAS` safety code verification, encrypted Opus audio frames (`STAE`), and peer nickname exchange (`STNK`).
+  - Added `P2pMesh` with invite code encoding/decoding (`ST-P2P-` prefix, URL-safe base64 JSON) and `Hello`/`Welcome` handshake supporting optional room passwords.
+  - Added P2P UI in `index.html` (`#p2p-btn`, `🔒 E2EE` badge, and `#p2p-modal`) to create rooms with short invite codes or join existing rooms.
+- **UDP Relay Server (`--relay`):**
+  - Added `--relay [BIND_ADDR]` mode to `squadtalk-server` (defaulting to `0.0.0.0:8799`).
+  - Supports up to 4096 rooms (`MAX_ROOMS`) and 32 peers per room (`MAX_PEERS_PER_ROOM`) with a 900 s TTL.
+  - Handles `Ping`/`Pong`, `Register` (protects active room codes from hijacking), `Join` (exchanges `PeerCandidate` endpoints), and `Data` packet forwarding.
+- **Soundboard (multi-format & streaming):**
+  - Added support for `.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`, and `.aac` files via `symphonia` with resampling to `48000 Hz`.
+  - Moved decoding to a dedicated background thread (`mpsc::sync_channel` + `AtomicBool`) so long clips start playing immediately without blocking the audio loop.
+- **Audio & Controls:**
+  - Added offline **Mic Test (Loopback)** working without an active server connection.
+  - Added `AutoLeveler` (AGC) and global Mute/Deafen hotkeys.
+- **Windows Installer & Release Automation:**
+  - Added a desktop shortcut option and registry metadata to the Windows installer.
+  - Added `release.ps1` script to bump versions, commit, and push annotated Git tags.
+
+### Changed
+- **Microphone pipeline:** Moved `mic_gain` after `auto_leveler` and added a nonlinear boost curve (quadratic above 100%) with a soft `.tanh()` limiter.
+- **Soundboard UI:** Replaced `.wav`-specific restrictions, filters, and labels across `index.html`, `app.js`, `i18n.js`, locale files (`pl.json`, `en.json`), and the file picker.
+- **Version sourcing:** Client UI loads its version from `Cargo.toml` via Tauri (`version.js` / `#app-version-badge`); CI reads the installer version from `Cargo.toml` and allows inherited Tauri versioning.
+- **Windows installer:** Updated to cleanly overwrite the existing `.exe` on upgrade.
+
+### Fixed
+- **Soundboard server transmission:** Split playback into `sb_tx_queue` (mixed into `pcm_in` before Opus encoding with forced `tx_hold_frames`, independent of VAD/PTT) and `sb_mon_queue` (local monitoring).
+- **Doubled local monitor volume:** Removed duplicate soundboard sample mixing (`sb_s + mon_s`) on the local output.
+- **Version mismatch:** Bumped workspace version from `0.3.8` to `0.4.0` in `Cargo.toml` to match the `v0.4.0` release tag.
+
+### Removed
+- Removed the unused `bump-version.ps1` script.
+```[cite: 2, 3, 7, 8, 9]
+
+Możesz to wrzucić zarówno do lokalnego `CHANGELOG.md`, jak i do opisu Release `v0.4.0` na GitHubie — wszystko będzie spójne.
 ## [0.3.7] - 2026-12-28
 
 ### Changed
