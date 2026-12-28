@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "client-core"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "client-gui"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "client-core",
  "protocol",
@@ -1133,7 +1133,7 @@ dependencies = [
 
 [[package]]
 name = "dsp-audio"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "opus",
  "protocol",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "argon2",
  "bytes",
@@ -3122,7 +3122,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -3775,7 +3775,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

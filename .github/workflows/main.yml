@@ -57,10 +57,16 @@ jobs:
       - name: Build server
         run: cargo build --release -p server
       - name: Package server and sha256
+        env:
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        shell: bash
         run: |
+          set -euo pipefail
+          TAG="v${TAG_NAME#v}"
           mkdir -p dist
-          cp target/release/squadtalk-server dist/squadtalk-server-linux-amd64
-          sha256sum dist/squadtalk-server-linux-amd64 > dist/squadtalk-server-linux-amd64.sha256
+          OUT="squadtalk-server-${TAG}-linux-amd64"
+          cp target/release/squadtalk-server "dist/${OUT}"
+          (cd dist && sha256sum "${OUT}" > "${OUT}.sha256")
       - uses: actions/upload-artifact@v4
         with:
           name: server-linux
@@ -75,17 +81,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build client-gui
         run: cargo build --release -p client-gui
-      - name: Package client and sha256
+      - name: Stage client executable
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist -Force | Out-Null
           $src = "target/release/SquadTalk.exe"
           if (-not (Test-Path $src)) { $src = "target/release/client-gui.exe" }
-          $dst = "dist/SquadTalk-windows-x64.exe"
-          Copy-Item $src $dst -Force
-          $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
-          "$hash  SquadTalk-windows-x64.exe" | Out-File -FilePath "$dst.sha256" -Encoding ascii -NoNewline
-      - name: Build NSIS installer and sha256
+          Copy-Item $src "dist/SquadTalk-windows-x64.exe" -Force
+      - name: Build NSIS installer
         shell: pwsh
         run: |
           $makensis = Get-Command makensis -ErrorAction SilentlyContinue
@@ -98,10 +101,27 @@ jobs:
             $makensis = @{ Source = "C:\Program Files (x86)\NSIS\makensis.exe" }
           }
           & $makensis.Source "installer\squadtalk.nsi"
-          $setup = "dist\SquadTalk-setup-x64.exe"
-          if (-not (Test-Path $setup)) { throw "Missing $setup" }
-          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
-          "$hash  SquadTalk-setup-x64.exe" | Out-File -FilePath "$setup.sha256" -Encoding ascii -NoNewline
+          if (-not (Test-Path "dist\SquadTalk-setup-x64.exe")) {
+            throw "Missing dist\SquadTalk-setup-x64.exe"
+          }
+      - name: Add version to filenames and generate sha256
+        env:
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "v" + ($env:TAG_NAME -replace '^v', '')
+          $exeName = "SquadTalk-$tag-windows-x64.exe"
+          $setupName = "SquadTalk-setup-$tag-x64.exe"
+
+          Move-Item "dist\SquadTalk-windows-x64.exe" "dist\$exeName" -Force
+          Move-Item "dist\SquadTalk-setup-x64.exe" "dist\$setupName" -Force
+
+          foreach ($name in @($exeName, $setupName)) {
+            $path = "dist\$name"
+            $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name" | Out-File -FilePath "$path.sha256" -Encoding ascii -NoNewline
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: client-windows

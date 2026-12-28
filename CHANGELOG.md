@@ -3,6 +3,14 @@
 All notable changes to SquadTalk are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.3.7] - 2026-12-28
+
+### Changed
+- Updated application icon set (`icon.png`, `icon.ico`, and generated PNG sizes).
+- Added release tag version (`vX.Y.Z`) to GitHub Release asset filenames (`squadtalk-server-v*-linux-amd64`, `SquadTalk-v*-windows-x64.exe`, `SquadTalk-setup-v*-x64.exe`) and matching `.sha256` files.
+- Updated in-app updater to resolve versioned Windows release assets by tag (with fallback to legacy unversioned names).
+- Synced displayed UI version badges to `v0.3.7`.
+
 ## [0.3.6] - 2026-12-28
 
 

@@ -51,17 +51,35 @@ pub async fn check_update() -> Result<UpdateInfo, String> {
     let latest_clean = rel.tag_name.trim_start_matches('v');
     let has_update = !latest_clean.is_empty() && latest_clean != current;
 
-    let find_url = |name: &str| {
-        rel.assets.iter().find(|a| a.name == name)
-            .map(|a| a.browser_download_url.clone())
-    };
+    let exe_versioned = format!("SquadTalk-{}-windows-x64.exe", rel.tag_name);
+    let exe_asset = rel
+        .assets
+        .iter()
+        .find(|a| a.name == exe_versioned)
+        .or_else(|| {
+            rel.assets.iter().find(|a| {
+                a.name.starts_with("SquadTalk-")
+                    && !a.name.starts_with("SquadTalk-setup-")
+                    && a.name.ends_with("-windows-x64.exe")
+            })
+        })
+        .or_else(|| rel.assets.iter().find(|a| a.name == EXE_ASSET));
+
+    let download_url = exe_asset.map(|a| a.browser_download_url.clone());
+    let sha256_url = exe_asset
+        .and_then(|exe| {
+            let expected_sha = format!("{}.sha256", exe.name);
+            rel.assets.iter().find(|a| a.name == expected_sha)
+        })
+        .or_else(|| rel.assets.iter().find(|a| a.name == SHA_ASSET))
+        .map(|a| a.browser_download_url.clone());
 
     Ok(UpdateInfo {
         current_version: current,
         latest_tag: rel.tag_name,
         has_update,
-        download_url: find_url(EXE_ASSET),
-        sha256_url: find_url(SHA_ASSET),
+        download_url,
+        sha256_url,
     })
 }
 
