@@ -138,19 +138,21 @@ fn update_tray_visual(app: &AppHandle, cache: &Arc<Mutex<TrayVisual>>, next: Tra
     }
 
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = match next {
-            TrayVisual::Muted => tray.set_icon(Some(tauri::image::Image::new_owned(
-                include_bytes!("../icons/tray-muted.rgba").to_vec(),
-                32,
-                32,
-            ))),
-            TrayVisual::Deafened => tray.set_icon(Some(tauri::image::Image::new_owned(
-                include_bytes!("../icons/tray-deafened.rgba").to_vec(),
-                32,
-                32,
-            ))),
-            _ => tray.set_icon(Some(build_tray_icon(next))),
-        };
+        if changed {
+            let _ = match next {
+                TrayVisual::Muted => tray.set_icon(Some(tauri::image::Image::new_owned(
+                    include_bytes!("../icons/tray-muted.rgba").to_vec(),
+                    32,
+                    32,
+                ))),
+                TrayVisual::Deafened => tray.set_icon(Some(tauri::image::Image::new_owned(
+                    include_bytes!("../icons/tray-deafened.rgba").to_vec(),
+                    32,
+                    32,
+                ))),
+                _ => tray.set_icon(Some(build_tray_icon(next))),
+            };
+        }
         let tip = match next {
             TrayVisual::Offline => format!(
                 "SquadTalk — Disconnected | Mic: {} | Audio: {}",
