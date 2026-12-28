@@ -1,3 +1,4 @@
+mod update;
 mod relay;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -6,6 +7,17 @@ use server::{ServerHandle, ServerOptions};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().any(|a| a == "--check-update") {
+        let rt = tokio::runtime::Runtime::new()?;
+        let has = rt.block_on(update::run_server_update(env!("CARGO_PKG_VERSION"), true)).map_err(anyhow::Error::msg)?;
+        println!("{}", if has { "UPDATE_AVAILABLE" } else { "UP_TO_DATE" });
+        return Ok(());
+    }
+    if std::env::args().any(|a| a == "--update") {
+        let rt = tokio::runtime::Runtime::new()?;
+        rt.block_on(update::run_server_update(env!("CARGO_PKG_VERSION"), false)).map_err(anyhow::Error::msg)?;
+        return Ok(());
+    }
     let mut args = std::env::args().skip(1);
     let bind_addr: SocketAddr = args
         .next()

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod updater;
 const DEFAULT_RELAY_ADDR: &str = "185.242.135.73:4433";
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1076,6 +1077,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            updater::check_update,
+            updater::apply_update,
             set_tray_colors,
             get_audio_devices,
             update_audio_settings,
