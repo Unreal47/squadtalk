@@ -793,7 +793,7 @@ function buildContextMenuForRow(kind, id) {
             }
             if (!state.isAdmin) {
                 items.push({ sep: true });
-                items.push({ label: "Autoryzuj jako Admin…", action: openAdminModal });
+                items.push({ label: (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…", action: openAdminModal });
             } else {
                 items.push({ sep: true });
                 items.push({ label: t("ctx.newChannel"), action: openChannelModal });
@@ -844,14 +844,14 @@ function buildContextMenuForRow(kind, id) {
         const items = [
             { label: state.muted ? t("ctx.unmuteMic") : t("ctx.muteMic"), action: toggleMute },
             { label: state.deafened ? t("ctx.undeafen") : t("ctx.deafen"), action: toggleDeafen },
-            { label: "Ustawienia audio / PTT…", action: openSettingsModal },
+            { label: (window.SquadI18n?.getLang?.() === "pl") ? "Ustawienia audio / PTT…" : "Audio / PTT settings…", action: openSettingsModal },
             
                 
 
         ];
         if (!state.isAdmin) {
             items.push({ sep: true });
-            items.push({ label: "Autoryzuj jako Admin…", action: openAdminModal });
+            items.push({ label: (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…", action: openAdminModal });
         }
         return { title: `${state.nick} (Ty)`, items };
     }
@@ -861,10 +861,10 @@ function buildContextMenuForRow(kind, id) {
         if (!u) return null;
         const currentGain = state.savedGains.get(u.userId) ?? 1.0;
         const items = [
-            { label: "Zaczep (Poke)", action: () => window.pokeUser?.(u.userId, u.nick) },
+            { label: (window.SquadI18n?.getLang?.() === "pl") ? "Zaczep (Poke)" : "Poke", action: () => window.pokeUser?.(u.userId, u.nick) },
             { sep: true },
             currentGain > 0
-                ? { label: "Wycisz u mnie (0%)", action: () => setPeerGain(u.userId, 0) }
+                ? { label: (window.SquadI18n?.getLang?.() === "pl") ? "Wycisz u mnie (0%)" : "Mute for me (0%)", action: () => setPeerGain(u.userId, 0) }
                 : { label: t("ctx.resetVolume"), action: () => setPeerGain(u.userId, 1.0) },
             {
                
@@ -1271,7 +1271,7 @@ function renderDetails(force = false) {
                 const admBtn = document.createElement("button");
                 admBtn.type = "button";
                 admBtn.className = "btn btn-subtle";
-                admBtn.textContent = "Autoryzuj jako Admin…";
+                admBtn.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…";
                 admBtn.addEventListener("click", openAdminModal);
                 actions.appendChild(admBtn);
             }
@@ -1417,7 +1417,7 @@ function renderDetails(force = false) {
         const setBtn = document.createElement("button");
         setBtn.type = "button";
         setBtn.className = "btn btn-subtle";
-        setBtn.textContent = "Ustawienia audio / PTT";
+        setBtn.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Ustawienia audio / PTT" : "Audio / PTT settings";
         setBtn.addEventListener("click", openSettingsModal);
         actions.appendChild(setBtn);
 
@@ -1448,7 +1448,7 @@ function renderDetails(force = false) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "btn btn-subtle";
-            btn.textContent = "Autoryzuj jako Admin…";
+            btn.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…";
             btn.addEventListener("click", openAdminModal);
             actions.appendChild(btn);
         }
@@ -2539,7 +2539,7 @@ if (invoke) {
             if (badge) badge.classList.remove("hidden");
             if (statusEl) statusEl.textContent = "Pokoj zarejestrowany: " + code; startP2pStatusPoll();
         } catch (err) {
-            if (statusEl) statusEl.textContent = "Błąd: " + err;
+            if (statusEl) statusEl.textContent = ((window.SquadI18n?.getLang?.() === "pl") ? "Błąd: " : "Error: ") + err;
         }
     });
 
@@ -2564,7 +2564,7 @@ if (invoke) {
                 if (statusEl) statusEl.textContent = "Kod OK: " + inv.room_name + " (" + inv.host_addr + ")";
             }
         } catch (err) {
-            if (statusEl) statusEl.textContent = "Błąd: " + err;
+            if (statusEl) statusEl.textContent = ((window.SquadI18n?.getLang?.() === "pl") ? "Błąd: " : "Error: ") + err;
         }
     });
 })();
@@ -2987,7 +2987,7 @@ function showUpdateBanner(info) {
   bar.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:9999;display:flex;align-items:center;gap:10px;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;padding:10px 14px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-size:13px;";
 
   const txt = document.createElement("span");
-  txt.textContent = cur ? `Dostępna nowa wersja ${ver} (masz ${cur})` : `Dostępna nowa wersja ${ver}`;
+  txt.textContent = (window.SquadI18n?.getLang?.() === "pl") ? (cur ? `Dostępna nowa wersja ${ver} (masz ${cur})` : `Dostępna nowa wersja ${ver}`) : (cur ? `New version ${ver} available (you have ${cur})` : `New version ${ver} available`);
 
   const btn = document.createElement("button");
   btn.type = "button";
@@ -3043,10 +3043,10 @@ if (document.readyState === "loading") {
     toast.style.cssText = "background:#1e293b;color:#f8fafc;border:1px solid #f59e0b;border-left:4px solid #f59e0b;padding:12px 16px;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,0.45);min-width:240px;max-width:340px;font-family:inherit;pointer-events:auto;";
     const title = document.createElement("div");
     title.style.cssText = "font-weight:700;font-size:13px;color:#fbbf24;margin-bottom:4px;";
-    title.textContent = "Poke od: " + (fromNick || "Użytkownik");
+    title.textContent = ((window.SquadI18n?.getLang?.() === "pl") ? "Poke od: " : "Poke from: ") + (fromNick || ((window.SquadI18n?.getLang?.() === "pl") ? "Użytkownik" : "User"));
     const body = document.createElement("div");
     body.style.cssText = "font-size:13px;opacity:0.95;word-break:break-word;";
-    body.textContent = message || "Zaczepił(a) Cię!";
+    body.textContent = message || ((window.SquadI18n?.getLang?.() === "pl") ? "Zaczepił(a) Cię!" : "Poked you!");
     toast.appendChild(title);
     toast.appendChild(body);
     toast.onclick = () => toast.remove();
@@ -3057,13 +3057,13 @@ if (document.readyState === "loading") {
   window.pokeUser = async function pokeUser(targetUserId, nick) {
     const invoke = getInvoke();
     if (!invoke) return;
-    const msg = window.prompt("Wyślij Poke do " + (nick || ("ID " + targetUserId)) + ":", "Hej!");
+    const msg = window.prompt(((window.SquadI18n?.getLang?.() === "pl") ? "Wyślij Poke do " : "Send Poke to ") + (nick || ("ID " + targetUserId)) + ":", (window.SquadI18n?.getLang?.() === "pl") ? "Hej!" : "Hey!");
     if (msg === null) return;
     try {
       await invoke("poke_user", { targetUserId: Number(targetUserId), message: msg.trim() });
     } catch (err) {
       console.error("[poke] send failed:", err);
-      showPokeToast("Błąd Poke", String(err));
+      showPokeToast((window.SquadI18n?.getLang?.() === "pl") ? "Błąd Poke" : "Poke error", String(err));
     }
   };
 
@@ -3140,7 +3140,7 @@ function showPokeModal(payload) {
   title.style.cssText = "font-size:18px;font-weight:700;color:#e0f2fe;";
 
   const body = document.createElement("div");
-  body.textContent = msg || "Zaczepia cię na serwerze.";
+  body.textContent = msg || ((window.SquadI18n?.getLang?.() === "pl") ? "Zaczepia cię na serwerze." : "Poking you on the server.");
   body.style.cssText = "font-size:14px;line-height:1.45;color:#cbd5e1;word-break:break-word;";
 
   const statusEl = document.createElement("div");
@@ -3164,7 +3164,7 @@ function showPokeModal(payload) {
     if (!hasValidId || !replyBtn) return;
     const inv = resolveInvoke();
     if (!inv) {
-      statusEl.textContent = "Brak dostępu do Tauri invoke w tym oknie.";
+      statusEl.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Brak dostępu do Tauri invoke w tym oknie." : "Tauri invoke is not available in this window.";
       statusEl.style.display = "block";
       return;
     }
@@ -3174,12 +3174,12 @@ function showPokeModal(payload) {
     statusEl.style.display = "none";
     try {
       await inv("poke_user", { targetUserId: Number(fromId), message: text });
-      appendPokeEventToUi(`Odpowiedź Poke do ${fromNick}: "${text}"`, "out");
+      appendPokeEventToUi(((window.SquadI18n?.getLang?.() === "pl") ? `Odpowiedź Poke do ${fromNick}: "${text}"` : `Poke reply to ${fromNick}: "${text}"`), "out");
       backdrop.remove();
     } catch (err) {
       console.error("[poke] reply failed:", err);
-      appendPokeEventToUi(`Błąd Poke do ${fromNick}: ${String(err)}`, "err");
-      statusEl.textContent = `Błąd wysyłania: ${String(err)}`;
+      appendPokeEventToUi(((window.SquadI18n?.getLang?.() === "pl") ? `Błąd Poke do ${fromNick}: ${String(err)}` : `Poke error to ${fromNick}: ${String(err)}`), "err");
+      statusEl.textContent = (window.SquadI18n?.getLang?.() === "pl") ? `Błąd wysyłania: ${String(err)}` : `Send error: ${String(err)}`;
       statusEl.style.display = "block";
       replyBtn.disabled = false;
       if (replyInput) replyInput.disabled = false;
@@ -3189,7 +3189,7 @@ function showPokeModal(payload) {
   if (hasValidId) {
     replyInput = document.createElement("input");
     replyInput.type = "text";
-    replyInput.placeholder = "Wpisz treść odpowiedzi (Enter wysyła)...";
+    replyInput.placeholder = (window.SquadI18n?.getLang?.() === "pl") ? "Wpisz treść odpowiedzi (Enter wysyła)..." : "Type a reply (Enter to send)...";
     replyInput.maxLength = 200;
     replyInput.style.cssText =
       "width:100%;box-sizing:border-box;background:#020617;color:#f8fafc;border:1px solid #334155;border-radius:8px;padding:9px 12px;font-size:13px;outline:none;";

@@ -257,5 +257,26 @@
     "update.applying":  "Pobieranie i instalacja aktualizacji...",
     "update.started":  "Uruchomiono aktualizację. Aplikacja zamknie się, aby zastosować zmiany.",
     "update.downloadNotFound":  "Nie można pobrać wydania (404).",
-    "update.applyFailed":  "Aktualizacja nie powiodła się: {error}"
+    "update.applyFailed":  "Aktualizacja nie powiodła się: {error}",
+    "audio":  {
+                  "ptt":  "Naciśnij i mów (PTT)"
+              },
+    "role":  {
+                 "admin":  "Administrator"
+             },
+    "sb":  {
+               "stop":  "■ Stop",
+               "title":  "Soundboard"
+           },
+    "settings":  {
+                     "micTest":  "Test mikrofonu (odsłuch)",
+                     "speechGuard":  "Redukcja trzasków i szelestów (SpeechGuard)",
+                     "tabAudio":  "Audio"
+                 },
+    "topbar":  {
+                   "admin":  "Admin"
+               },
+    "tree":  {
+                 "offline":  "Offline"
+             }
 }
