@@ -34,13 +34,10 @@ jobs:
           fi
           TAG_VER="${TAG#v}"
 
-          SERVER_VER=$(sed -n 's/^version = "\([^"]*\)"/\1/p' crates/server/Cargo.toml | head -n1)
-          CLIENT_VER=$(sed -n 's/^version = "\([^"]*\)"/\1/p' crates/client-gui/Cargo.toml | head -n1)
-
-          echo "Tag version: $TAG_VER | server: $SERVER_VER | client-gui: $CLIENT_VER"
+          WORKSPACE_VER=$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\([^"]*\)"/\1/p}' Cargo.toml | head -n1)
+          echo "Tag version: $TAG_VER | workspace: $WORKSPACE_VER"
           test -n "$TAG_VER"
-          test "$TAG_VER" = "$SERVER_VER"
-          test "$TAG_VER" = "$CLIENT_VER"
+          test "$TAG_VER" = "$WORKSPACE_VER"
 
           for conf in crates/client-gui/tauri.conf.json crates/client-gui/src-tauri/tauri.conf.json; do
             if [ -f "$conf" ]; then
@@ -88,6 +85,26 @@ jobs:
           Copy-Item $src $dst -Force
           $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
           "$hash  SquadTalk-windows-x64.exe" | Out-File -FilePath "$dst.sha256" -Encoding ascii -NoNewline
+
+      # === TU DODAJESZ NSIS ===
+      - name: Build NSIS installer and sha256
+        shell: pwsh
+        run: |
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis) {
+            $candidate = "C:\Program Files (x86)\NSIS\makensis.exe"
+            if (Test-Path $candidate) { $makensis = @{ Source = $candidate } }
+          }
+          if (-not $makensis) {
+            choco install nsis -y --no-progress | Out-Null
+            $makensis = @{ Source = "C:\Program Files (x86)\NSIS\makensis.exe" }
+          }
+          & $makensis.Source "installer\squadtalk.nsi"
+          $setup = "dist\SquadTalk-setup-x64.exe"
+          if (-not (Test-Path $setup)) { throw "Missing $setup" }
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          "$hash  SquadTalk-setup-x64.exe" | Out-File -FilePath "$setup.sha256" -Encoding ascii -NoNewline
+
       - uses: actions/upload-artifact@v4
         with:
           name: client-windows
