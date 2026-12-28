@@ -5,12 +5,24 @@ All notable changes to SquadTalk are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
+
 ## [0.4.1] - 2026-12-28
 
 ### Fixed
 - **Auto-updater UI (`app.js`):** Fixed update detection to check `info.has_update` (falling back to `info.available`) and read `info.latest_tag` instead of `info.latest_version`/`info.version`, matching the `UpdateInfo` payload returned by `updater.rs`.
 - **Settings updater dialog (`settings.html`):** Fixed displayed update version to read `info.latest_tag` so available releases show their tag properly instead of an empty string.
 
+
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
 
 ## [0.4.0] - 2026-12-28
 
@@ -50,6 +62,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ```[cite: 2, 3, 7, 8, 9]
 
 Możesz to wrzucić zarówno do lokalnego `CHANGELOG.md`, jak i do opisu Release `v0.4.0` na GitHubie — wszystko będzie spójne.
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
+
 ## [0.3.7] - 2026-12-28
 
 ### Changed
@@ -66,6 +84,12 @@ Możesz to wrzucić zarówno do lokalnego `CHANGELOG.md`, jak i do opisu Release
 
 ### Notes
 - Clients running `v0.3.6` or earlier look for the unversioned `SquadTalk-windows-x64.exe` asset name, so updating to `v0.3.7` requires a one-time manual download from GitHub Releases (future updates work automatically via the updated updater).
+
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
 
 ## [0.3.6] - 2026-12-28
 
@@ -84,6 +108,12 @@ Możesz to wrzucić zarówno do lokalnego `CHANGELOG.md`, jak i do opisu Release
 - **Stale `v0.3.4` version badges in UI:** Synced hardcoded version strings in `crates/client-gui/ui/index.html` (`#app-version-badge`, `#settings-app-version`) and `crates/client-gui/ui/settings.html` (`#settings-app-version`) with `0.3.6` across crate and Tauri metadata.
   
 
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
+
 ## [0.3.6] - 2026-12-28
 
 - Tray icon now reflects Mic Mute and Away states directly via embedded icons (including while offline).
@@ -92,6 +122,12 @@ Możesz to wrzucić zarówno do lokalnego `CHANGELOG.md`, jak i do opisu Release
 - Synced displayed app version across UI and crate metadata.
 
 >>>>>>> 4dc4359 (release: v0.3.6 (tray mute/away icons, UI labels, version sync))
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
+
 ## [0.3.5] - 2026-12-28
 
 ### Added
@@ -102,12 +138,24 @@ Możesz to wrzucić zarówno do lokalnego `CHANGELOG.md`, jak i do opisu Release
 - Hid `VAD + NS`, `QUIC · TLS 1.3`, and `Opus · Auto-Resample` indicators from the statusbar.
 - Synced release version `0.3.5` across `Cargo.toml` and `tauri.conf.json`.
 
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
+
 ## [0.3.6] - 2026-12-28
 
 - Tray icon now reflects Mic Mute and Away states directly via embedded icons (including while offline).
 - Synchronized tray tooltip and context menu labels with Mic Mute / Away UI buttons.
 - Renamed topbar audio controls to Mic Mute and Away.
 - Synced displayed app version across UI and crate metadata.
+
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
 
 ## [0.3.3] - 2026-12-28
 
@@ -119,24 +167,48 @@ Możesz to wrzucić zarówno do lokalnego `CHANGELOG.md`, jak i do opisu Release
 ### Changed
 - Rebased `main` and updated tag `v0.3.3` to `652fc72` after fixing release workflow and installer packaging.
 
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
+
 ## [0.3.6] - 2026-12-28
 
 - Tray icon now reflects Mic Mute and Away states directly via embedded icons (including while offline).
 - Synchronized tray tooltip and context menu labels with Mic Mute / Away UI buttons.
 - Renamed topbar audio controls to Mic Mute and Away.
 - Synced displayed app version across UI and crate metadata.
+
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
 
 ## [0.3.2] - 2026-12-28
 
 ### Changed
 - Release version bump and workflow adjustments.
 
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
+
 ## [0.3.6] - 2026-12-28
 
 - Tray icon now reflects Mic Mute and Away states directly via embedded icons (including while offline).
 - Synchronized tray tooltip and context menu labels with Mic Mute / Away UI buttons.
 - Renamed topbar audio controls to Mic Mute and Away.
 - Synced displayed app version across UI and crate metadata.
+
+## [0.4.11] - 2026-12-28
+
+### Changes
+- feat(chat): make URLs clickable and allow http/https in open_external_url
+- Fix update detection and version display in UI
 
 ## [0.3.1] - 2026-12-28
 
