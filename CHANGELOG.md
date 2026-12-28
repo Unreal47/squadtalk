@@ -5,7 +5,7 @@ All notable changes to SquadTalk are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [0.3.6] - 2026-12-28
 
-<<<<<<< HEAD
+
 ### Added
 - **Custom system tray status icons:** Added embedded 32×32 raw RGBA icons (`tray-muted.rgba` and `tray-deafened.rgba`, generated from PNG assets) loaded via `include_bytes!` and `tauri::image::Image::new_owned` so **Mic Mute** (crossed-out microphone) and **Away** (crossed-out headphones) states are visible directly in the Windows tray without opening the menu.
 - **Dynamic tray menu & tooltip state:** Stored `TrayMenuItems` handles in Tauri state so the right-click context menu (`● Mic Mute: ON` / `○ Mic Mute: OFF`, `● Away: ON` / `○ Away: OFF`) and tray tooltip (`Mic: MUTED/ON | Audio: DEAFENED/ON`) stay synchronized with the app state.
@@ -19,7 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Tray not updating when toggled in Offline mode:** Removed the `if (state.connected)` guard around `set_mute` and `set_deafen` calls in `app.js` and removed the early return in `update_tray_visual` so the tray icon, tooltip, and menu always refresh when toggled.
 - **Stale `v0.3.4` version badges in UI:** Synced hardcoded version strings in `crates/client-gui/ui/index.html` (`#app-version-badge`, `#settings-app-version`) and `crates/client-gui/ui/settings.html` (`#settings-app-version`) with `0.3.6` across crate and Tauri metadata.
   
-=======
+
 ## [0.3.6] - 2026-12-28
 
 - Tray icon now reflects Mic Mute and Away states directly via embedded icons (including while offline).
