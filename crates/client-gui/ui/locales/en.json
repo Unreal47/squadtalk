@@ -244,5 +244,16 @@
     "conn.passwordOpt":  "Password (opt.)",
     "conn.passwordTitle":  "Server password (optional)",
     "fav.savePassword":  "Save password",
-    "fav.savePasswordTitle":  "Save server password in favorites"
+    "fav.savePasswordTitle":  "Save server password in favorites",
+    "update":  {
+                   "checking":  "Checking for updates...",
+                   "available":  "Update available: {version}",
+                   "upToDate":  "You are up to date.",
+                   "notFound":  "No published release found (404) - check repository visibility or Actions.",
+                   "checkFailed":  "Update check failed: {error}",
+                   "applying":  "Downloading and applying update...",
+                   "started":  "Update started. The app will close to apply changes.",
+                   "downloadNotFound":  "Unable to download release (404).",
+                   "applyFailed":  "Update failed: {error}"
+               }
 }

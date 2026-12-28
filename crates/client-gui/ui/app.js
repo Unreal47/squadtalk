@@ -2533,3 +2533,103 @@ if (invoke) {
     });
 })();
 window.addEventListener("squad:lang-changed", () => { if (typeof applyI18n === "function") applyI18n(); });
+
+// === SquadTalk auto-update (Tauri invoke) ===
+async function checkSquadTalkUpdate() {
+  const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  if (!invoke) {
+    throw new Error("Tauri invoke API not available");
+  }
+  const info = await invoke("check_update");
+  console.log("Update info:", info);
+  return info;
+}
+
+async function applySquadTalkUpdate() {
+  const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  if (!invoke) {
+    throw new Error("Tauri invoke API not available");
+  }
+  return await invoke("apply_update");
+}
+
+// === SquadTalk auto-update UI binding (i18n EN/PL) ===
+function tUpdate(key, fallback, vars = {}) {
+  const dict = window.i18n?.messages ?? window.translations ?? window.locales?.[window.currentLang] ?? null;
+  let tpl = key.split(".").reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), dict);
+  if (typeof tpl !== "string") tpl = fallback;
+  return Object.entries(vars).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, String(v)), tpl);
+}
+
+function setUpdateStatus(text, isError = false) {
+  const el = document.querySelector("#update-status, [data-update-status]");
+  if (el) {
+    el.textContent = text;
+    el.dataset.error = isError ? "1" : "0";
+  }
+  console[isError ? "error" : "log"]("[update]", text);
+}
+
+function isReleaseNotFoundError(err) {
+  const msg = String(err?.message ?? err ?? "");
+  return msg.includes("404") || /not found/i.test(msg);
+}
+
+async function onCheckUpdateClick(btn) {
+  if (btn) btn.disabled = true;
+  setUpdateStatus(tUpdate("update.checking", "Checking for updates..."));
+  try {
+    const info = await checkSquadTalkUpdate();
+    const applyBtn = document.querySelector("#apply-update-btn, [data-action='apply-update']");
+    if (info && info.available) {
+      const ver = info.latest_version ?? info.version ?? "new version";
+      setUpdateStatus(tUpdate("update.available", "Update available: {version}", { version: ver }));
+      if (applyBtn) applyBtn.disabled = false;
+    } else {
+      setUpdateStatus(tUpdate("update.upToDate", "You are up to date."));
+    }
+  } catch (err) {
+    if (isReleaseNotFoundError(err)) {
+      setUpdateStatus(
+        tUpdate("update.notFound", "No published release found (404) - check repository visibility or Actions."),
+        true
+      );
+    } else {
+      const msg = err?.message ?? String(err);
+      setUpdateStatus(tUpdate("update.checkFailed", "Update check failed: {error}", { error: msg }), true);
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function onApplyUpdateClick(btn) {
+  if (btn) btn.disabled = true;
+  setUpdateStatus(tUpdate("update.applying", "Downloading and applying update..."));
+  try {
+    await applySquadTalkUpdate();
+    setUpdateStatus(tUpdate("update.started", "Update started. The app will close to apply changes."));
+  } catch (err) {
+    if (isReleaseNotFoundError(err)) {
+      setUpdateStatus(tUpdate("update.downloadNotFound", "Unable to download release (404)."), true);
+    } else {
+      const msg = err?.message ?? String(err);
+      setUpdateStatus(tUpdate("update.applyFailed", "Update failed: {error}", { error: msg }), true);
+    }
+    if (btn) btn.disabled = false;
+  }
+}
+
+document.addEventListener("click", (ev) => {
+  const checkBtn = ev.target.closest("#check-update-btn, [data-action='check-update']");
+  if (checkBtn) {
+    ev.preventDefault();
+    onCheckUpdateClick(checkBtn);
+    return;
+  }
+  const applyBtn = ev.target.closest("#apply-update-btn, [data-action='apply-update']");
+  if (applyBtn) {
+    ev.preventDefault();
+    onApplyUpdateClick(applyBtn);
+  }
+});

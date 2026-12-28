@@ -244,5 +244,16 @@
     "conn.passwordOpt":  "Hasło (opcj.)",
     "conn.passwordTitle":  "Hasło serwera (opcjonalnie)",
     "fav.savePassword":  "Zapisz hasło",
-    "fav.savePasswordTitle":  "Zapisz hasło serwera w ulubionych"
+    "fav.savePasswordTitle":  "Zapisz hasło serwera w ulubionych",
+    "update":  {
+                   "checking":  "Sprawdzam aktualizacje...",
+                   "available":  "Dostępna wersja: {version}",
+                   "upToDate":  "Masz najnowszą wersję.",
+                   "notFound":  "Brak opublikowanego release\u0027u (404) - sprawdź widoczność repo lub Actions.",
+                   "checkFailed":  "Błąd sprawdzania aktualizacji: {error}",
+                   "applying":  "Pobieram i instaluję aktualizację...",
+                   "started":  "Aktualizacja uruchomiona. Aplikacja zamknie się do podmiany.",
+                   "downloadNotFound":  "Nie można pobrać release\u0027u (404).",
+                   "applyFailed":  "Błąd instalacji aktualizacji: {error}"
+               }
 }
