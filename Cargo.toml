@@ -1,4 +1,4 @@
-﻿[workspace]
+[workspace]
 resolver = "2"
 members = [
     "crates/protocol",
@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.15"
+version = "0.4.16"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
