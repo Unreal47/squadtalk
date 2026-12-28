@@ -6,7 +6,9 @@
 **Crisp team voice without the bloat.** SquadTalk is a lightweight desktop voice client built with **Rust** and **Tauri v2**, designed for squads, gaming sessions, and focused calls where low latency, clear audio controls, and a clutter-free interface matter more than corporate feature creep.
 
 Instead of burying essentials inside sluggish web wrappers or interrupting a session with background popups, SquadTalk keeps the workflow fast and predictable.
+
 <img width="982" height="936" alt="image" src="https://github.com/user-attachments/assets/29645eea-ae04-4b3a-a087-cb4fdc1e480b" />
+
 ## Why SquadTalk
 
 * **Fast room entry:** Join relay-backed rooms quickly without wrestling with heavy menus. *(Note: P2P mode is currently in **alpha**, and the **relay-to-P2P bridge is still WIP**.)*
