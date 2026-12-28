@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 $ver = $Version.Trim() -replace '^v', ''
@@ -14,6 +15,7 @@ $tag = "v$ver"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
+[Environment]::CurrentDirectory = (Get-Location).Path
 
 Write-Host "=== 1. Pull z GitHuba ===" -ForegroundColor Cyan
 git pull --rebase --autostash origin main
@@ -59,6 +61,100 @@ function Update-CargoVersion {
     }
 }
 
+function Update-ChangelogFromCommits {
+    param([string]$RepoRoot, [string]$NewVer)
+
+    $prevTag = @(git tag --merged HEAD --sort=-v:refname | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' }) | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0) {
+        throw "Nie udalo sie odczytac listy tagow git."
+    }
+
+    $range = if ($prevTag) { "$prevTag..HEAD" } else { "HEAD" }
+    $commits = @(git -c i18n.logOutputEncoding=UTF-8 log $range --no-merges --pretty=format:"%s" |
+        Where-Object { $_ -and $_ -notmatch '^release:\s*v?\d+\.\d+\.\d+\s*$' })
+    if ($LASTEXITCODE -ne 0) {
+        throw "Nie udalo sie odczytac historii commitow dla zakresu $range."
+    }
+
+    $added = New-Object System.Collections.Generic.List[string]
+    $fixed = New-Object System.Collections.Generic.List[string]
+    $changed = New-Object System.Collections.Generic.List[string]
+
+    foreach ($msg in $commits) {
+        $line = $msg.Trim()
+        if (-not $line) { continue }
+        if ($line -match '^feat(?:\([^)]*\))?:\s*(.+)$') {
+            $added.Add("- " + $Matches[1].Trim())
+        } elseif ($line -match '^fix(?:\([^)]*\))?:\s*(.+)$') {
+            $fixed.Add("- " + $Matches[1].Trim())
+        } elseif ($line -match '^(?:build|chore|ci|docs|perf|refactor|style|test|revert)(?:\([^)]*\))?:\s*(.+)$') {
+            $changed.Add("- " + $Matches[1].Trim())
+        } else {
+            $changed.Add("- " + $line)
+        }
+    }
+
+    $date = Get-Date -Format "yyyy-MM-dd"
+    $entryLines = New-Object System.Collections.Generic.List[string]
+    $entryLines.Add("## [$NewVer] - $date")
+    $entryLines.Add("")
+
+    if ($added.Count -gt 0) {
+        $entryLines.Add("### Added")
+        foreach ($item in $added) { $entryLines.Add($item) }
+        $entryLines.Add("")
+    }
+    if ($fixed.Count -gt 0) {
+        $entryLines.Add("### Fixed")
+        foreach ($item in $fixed) { $entryLines.Add($item) }
+        $entryLines.Add("")
+    }
+    if ($changed.Count -gt 0) {
+        $entryLines.Add("### Changed")
+        foreach ($item in $changed) { $entryLines.Add($item) }
+        $entryLines.Add("")
+    }
+    if ($added.Count -eq 0 -and $fixed.Count -eq 0 -and $changed.Count -eq 0) {
+        $entryLines.Add("### Changed")
+        $entryLines.Add("- Maintenance release.")
+        $entryLines.Add("")
+    }
+
+    $entry = ($entryLines -join "`n") + "`n"
+    $clPath = Join-Path $RepoRoot "CHANGELOG.md"
+
+    if (Test-Path $clPath) {
+        $raw = [IO.File]::ReadAllText($clPath, [Text.Encoding]::UTF8)
+        $eol = if ($raw.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $cl = ($raw.TrimStart([char]0xFEFF)) -replace "`r`n", "`n"
+
+        $rxExisting = '(?ms)^## \[' + [regex]::Escape($NewVer) + '\][^\n]*(?:\n.*?)?(?=^## \[|\z)'
+        if ($cl -match $rxExisting) {
+            $cl = [regex]::Replace($cl, $rxExisting, { param($m) $entry })
+            Write-Host "[OK] CHANGELOG.md (podmieniono sekcje $NewVer)" -ForegroundColor Green
+        } elseif ($cl -match '(?m)^## \[') {
+            $rxFirst = [regex]'(?m)^## \['
+            $cl = $rxFirst.Replace($cl, { param($m) $entry + '## [' }, 1)
+            Write-Host "[OK] CHANGELOG.md (dodano sekcje $NewVer, zakres: $range)" -ForegroundColor Green
+        } elseif ($cl.Trim().Length -gt 0) {
+            $cl = $cl.TrimEnd() + "`n`n" + $entry
+            Write-Host "[OK] CHANGELOG.md (dopisano sekcje $NewVer, zakres: $range)" -ForegroundColor Green
+        } else {
+            $cl = "# Changelog`n`n" + $entry
+            Write-Host "[OK] CHANGELOG.md (utworzono sekcje $NewVer)" -ForegroundColor Green
+        }
+        [IO.File]::WriteAllText($clPath, ($cl -replace "`n", $eol), $utf8)
+    } else {
+        $content = "# Changelog`n`n" + $entry
+        [IO.File]::WriteAllText($clPath, ($content -replace "`n", "`r`n"), $utf8)
+        Write-Host "[OK] CHANGELOG.md (utworzono nowy plik, zakres: $range)" -ForegroundColor Green
+    }
+
+    Write-Host "--- Podglad wpisu ---" -ForegroundColor DarkGray
+    foreach ($l in $entryLines) { Write-Host $l -ForegroundColor DarkGray }
+    Write-Host "---------------------" -ForegroundColor DarkGray
+}
+
 Write-Host "=== 2. Podmiana wersji -> $ver ===" -ForegroundColor Cyan
 $tomls = @("Cargo.toml") + (Get-ChildItem "crates" -Directory | ForEach-Object { "crates\$($_.Name)\Cargo.toml" })
 foreach ($rel in $tomls) {
@@ -90,19 +186,25 @@ foreach ($rel in @("crates\client-gui\ui\index.html", "crates\client-gui\ui\sett
     }
 }
 
-Write-Host "=== 3. cargo check ===" -ForegroundColor Cyan
+Write-Host "=== 3. Aktualizacja CHANGELOG.md ===" -ForegroundColor Cyan
+Update-ChangelogFromCommits -RepoRoot $repoRoot -NewVer $ver
+
+Write-Host "=== 4. cargo check ===" -ForegroundColor Cyan
 cargo check -p client-gui
 if ($LASTEXITCODE -ne 0) {
     throw "cargo check nie przeszedl - przerywam przed commitem."
 }
 
-$untracked = git ls-files --others --exclude-standard | Where-Object { $_ -notmatch '^\.vs/' }
+$untracked = git ls-files --others --exclude-standard | Where-Object { $_ -notmatch '^\.vs/' -and $_ -ne 'CHANGELOG.md' }
 if ($untracked) {
     Write-Host "Uwaga - nowe pliki poza gitem (nie trafia do commita):" -ForegroundColor Yellow
     $untracked | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
 }
 
-Write-Host "=== 4. Commit, tag $tag i push ===" -ForegroundColor Cyan
+Write-Host "=== 5. Commit, tag $tag i push ===" -ForegroundColor Cyan
+if (Test-Path (Join-Path $repoRoot "CHANGELOG.md")) {
+    git add CHANGELOG.md
+}
 git add -u
 git commit -m "release: $tag"
 if ($LASTEXITCODE -ne 0) { throw "Commit nie przeszedl." }
@@ -116,4 +218,4 @@ if ($LASTEXITCODE -ne 0) { throw "Push na main nie przeszedl." }
 git push origin $tag
 if ($LASTEXITCODE -ne 0) { throw "Push tagu $tag nie przeszedl." }
 
-Write-Host "`nGotowe! GitHub Actions buduje release $tag." -ForegroundColor Green
+Write-Host "`nGotowe! CHANGELOG.md zaktualizowany, GitHub Actions buduje release $tag." -ForegroundColor Green
