@@ -6,10 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [0.3.7] - 2026-12-28
 
 ### Changed
-- Updated application icon set (`icon.png`, `icon.ico`, and generated PNG sizes).
-- Added release tag version (`vX.Y.Z`) to GitHub Release asset filenames (`squadtalk-server-v*-linux-amd64`, `SquadTalk-v*-windows-x64.exe`, `SquadTalk-setup-v*-x64.exe`) and matching `.sha256` files.
-- Updated in-app updater to resolve versioned Windows release assets by tag (with fallback to legacy unversioned names).
-- Synced displayed UI version badges to `v0.3.7`.
+- **Updated application icons:** Regenerated the icon set (`icon.ico` and PNG sizes) from the updated `crates/client-gui/icons/icon.png`.
+- **Versioned GitHub Release assets:** Updated `.github/workflows/main.yml` to include the release tag (`vX.Y.Z`) in published filenames and matching `.sha256` files:
+  - `squadtalk-server-v0.3.7-linux-amd64` (+ `.sha256`)
+  - `SquadTalk-v0.3.7-windows-x64.exe` (+ `.sha256`)
+  - `SquadTalk-setup-v0.3.7-x64.exe` (+ `.sha256`)
+- **Version-aware in-app updater:** Updated `crates/client-gui/src/updater.rs` to look up `SquadTalk-<tag_name>-windows-x64.exe` first (then `SquadTalk-*-windows-x64.exe` excluding `SquadTalk-setup-*`, with fallback to legacy `SquadTalk-windows-x64.exe`) and pair it with the matching `.sha256` asset.
+- **Version bump:** Synced crate metadata, `tauri.conf.json`, and hardcoded UI version badges (`index.html`, `settings.html`) to `0.3.7`.
+
+### Fixed
+- **Clean Linux checksum paths:** Generated the server `.sha256` from inside `dist/` so the file contains the bare asset filename instead of a `dist/` path prefix.
+
+### Notes
+- Clients running `v0.3.6` or earlier look for the unversioned `SquadTalk-windows-x64.exe` asset name, so updating to `v0.3.7` requires a one-time manual download from GitHub Releases (future updates work automatically via the updated updater).
 
 ## [0.3.6] - 2026-12-28
 
