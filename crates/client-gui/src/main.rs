@@ -19,6 +19,10 @@ use tokio::sync::mpsc;
 
 const MAX_LOCAL_CHAT: usize = 100;
 const MAX_LOCAL_LOGS: usize = 40;
+struct TrayMenuItems {
+    mute: MenuItem<tauri::Wry>,
+    deafen: MenuItem<tauri::Wry>,
+}
 const TRAY_ID: &str = "main-tray";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,29 +115,66 @@ fn update_tray_visual(app: &AppHandle, cache: &Arc<Mutex<TrayVisual>>, next: Tra
             true
         }
     };
-    if !changed {
-        return;
-    }
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_icon(Some(build_tray_icon(next)));
-        let tip = match next {
-            TrayVisual::Offline => "SquadTalk — Disconnected",
-            TrayVisual::Idle => "SquadTalk — Connected",
-            TrayVisual::Speaking => "SquadTalk — Transmitting (speaking)",
-            TrayVisual::Muted => "SquadTalk — Microphone muted",
-            TrayVisual::Deafened => "SquadTalk — Audio deafened",
+
+    let (is_muted, is_deaf) = {
+        let st = app.state::<AppState>();
+        let s = st.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+        (s.muted, s.deafened)
+    };
+
+    if let Some(items) = app.try_state::<TrayMenuItems>() {
+        let mute_label = if is_muted {
+            "● Mic Mute: ON"
+        } else {
+            "○ Mic Mute: OFF"
         };
-        let _ = tray.set_tooltip(Some(tip));
+        let deaf_label = if is_deaf {
+            "● Away: ON"
+        } else {
+            "○ Away: OFF"
+        };
+        let _ = items.mute.set_text(mute_label);
+        let _ = items.deafen.set_text(deaf_label);
+    }
+
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = match next {
+            TrayVisual::Muted => tray.set_icon(Some(tauri::image::Image::new_owned(
+                include_bytes!("../icons/tray-muted.rgba").to_vec(),
+                32,
+                32,
+            ))),
+            TrayVisual::Deafened => tray.set_icon(Some(tauri::image::Image::new_owned(
+                include_bytes!("../icons/tray-deafened.rgba").to_vec(),
+                32,
+                32,
+            ))),
+            _ => tray.set_icon(Some(build_tray_icon(next))),
+        };
+        let tip = match next {
+            TrayVisual::Offline => format!(
+                "SquadTalk — Disconnected | Mic: {} | Audio: {}",
+                if is_muted { "MUTED" } else { "ON" },
+                if is_deaf { "DEAFENED" } else { "ON" }
+            ),
+            TrayVisual::Speaking => "SquadTalk — Speaking | Mic: ON | Audio: ON".to_string(),
+            _ => format!(
+                "SquadTalk — Connected | Mic: {} | Audio: {}",
+                if is_muted { "MUTED" } else { "ON" },
+                if is_deaf { "DEAFENED" } else { "ON" }
+            ),
+        };
+        let _ = tray.set_tooltip(Some(&tip));
     }
 }
 
 fn compute_tray_visual(connected: bool, muted: bool, deafened: bool, speaking: bool) -> TrayVisual {
-    if !connected {
-        TrayVisual::Offline
-    } else if deafened {
+    if deafened {
         TrayVisual::Deafened
     } else if muted {
         TrayVisual::Muted
+    } else if !connected {
+        TrayVisual::Offline
     } else if speaking {
         TrayVisual::Speaking
     } else {
@@ -1016,9 +1057,13 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
         })
         .setup(|app| {
             let show_i = MenuItem::with_id(app, "show", "Show / Hide window", true, None::<&str>)?;
-            let mute_i = MenuItem::with_id(app, "mute", "Toggle microphone (Mute)", true, None::<&str>)?;
-            let deaf_i = MenuItem::with_id(app, "deafen", "Toggle audio (Deafen)", true, None::<&str>)?;
+            let mute_i = MenuItem::with_id(app, "mute", "○ Mic Mute: OFF", true, None::<&str>)?;
+            let deaf_i = MenuItem::with_id(app, "deafen", "○ Away: OFF", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit SquadTalk", true, None::<&str>)?;
+            app.manage(TrayMenuItems {
+                mute: mute_i.clone(),
+                deafen: deaf_i.clone(),
+            });
             let menu = Menu::with_items(app, &[&show_i, &mute_i, &deaf_i, &quit_i])?;
 
             TrayIconBuilder::with_id(TRAY_ID)

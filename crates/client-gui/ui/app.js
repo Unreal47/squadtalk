@@ -661,7 +661,7 @@ function toggleMute() {
     triggerSfx(state.muted ? "mute_on" : "mute_off");
     renderTopbar();
     renderDetails(true);
-    if (state.connected) invoke?.("set_mute", { muted: state.muted }).catch(() => { });
+    invoke?.("set_mute", { muted: state.muted }).catch(() => { });
 }
 
 function toggleDeafen() {
@@ -669,7 +669,7 @@ function toggleDeafen() {
     triggerSfx(state.deafened ? "deafen_on" : "deafen_off");
     renderTopbar();
     renderDetails(true);
-    if (state.connected) invoke?.("set_deafen", { deafened: state.deafened }).catch(() => { });
+    invoke?.("set_deafen", { deafened: state.deafened }).catch(() => { });
 }
 
 /* ===== Własne menu kontekstowe ===== */
