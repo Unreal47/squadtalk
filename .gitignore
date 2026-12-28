@@ -7,3 +7,4 @@ server_cert.der
 server_key.der
 *.pem
 *.der
+.ps1
