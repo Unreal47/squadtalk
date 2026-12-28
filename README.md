@@ -25,7 +25,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 
 ## Getting Started
 
-1. **Host a relay server:** For relay-backed rooms, you need a **SquadTalk server** hosted on **Windows or Linux**. Grab the server binary from **Releases** (or build it from source with `cargo build --release -p server`) and run it on a reachable machine.
+1. **Host a dedicated server:** You need a **SquadTalk server** hosted on **Windows or Linux**. Grab the server binary from **Releases** (or build it from source with `cargo build --release -p server`) and run it on a reachable machine.
 2. **Download the client:** Grab the latest desktop build or installer from **Releases** (e.g., `v0.3.5`).
 3. **Configure audio:** Launch **SquadTalk**, pick your input/output devices in **Settings → Audio**, and verify mute/deafen controls.
 4. **Join a room:** Connect using your relay room code (or try the **alpha** P2P invite flow) and check for new builds manually when you are ready.
