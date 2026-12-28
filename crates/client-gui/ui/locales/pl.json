@@ -245,15 +245,17 @@
     "conn.passwordTitle":  "Hasło serwera (opcjonalnie)",
     "fav.savePassword":  "Zapisz hasło",
     "fav.savePasswordTitle":  "Zapisz hasło serwera w ulubionych",
-    "update":  {
-                   "checking":  "Sprawdzam aktualizacje...",
-                   "available":  "Dostępna wersja: {version}",
-                   "upToDate":  "Masz najnowszą wersję.",
-                   "notFound":  "Brak opublikowanego release\u0027u (404) - sprawdź widoczność repo lub Actions.",
-                   "checkFailed":  "Błąd sprawdzania aktualizacji: {error}",
-                   "applying":  "Pobieram i instaluję aktualizację...",
-                   "started":  "Aktualizacja uruchomiona. Aplikacja zamknie się do podmiany.",
-                   "downloadNotFound":  "Nie można pobrać release\u0027u (404).",
-                   "applyFailed":  "Błąd instalacji aktualizacji: {error}"
-               }
+    "update.title":  "Aktualizacje",
+    "update.currentVersion":  "Wersja",
+    "update.checkBtn":  "Sprawdź aktualizacje",
+    "update.applyBtn":  "Zainstaluj aktualizację",
+    "update.checking":  "Sprawdzanie aktualizacji...",
+    "update.available":  "Dostępna wersja: {version}",
+    "update.upToDate":  "Masz najnowszą wersję.",
+    "update.notFound":  "Nie znaleziono opublikowanego wydania (404).",
+    "update.checkFailed":  "Błąd sprawdzania aktualizacji: {error}",
+    "update.applying":  "Pobieranie i instalacja aktualizacji...",
+    "update.started":  "Uruchomiono aktualizację. Aplikacja zamknie się, aby zastosować zmiany.",
+    "update.downloadNotFound":  "Nie można pobrać wydania (404).",
+    "update.applyFailed":  "Aktualizacja nie powiodła się: {error}"
 }

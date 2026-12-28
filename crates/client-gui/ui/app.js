@@ -2633,3 +2633,22 @@ document.addEventListener("click", (ev) => {
     onApplyUpdateClick(applyBtn);
   }
 });
+// === BUY COFFEE EXTERNAL OPEN ===
+document.addEventListener("click", async (e) => {
+  const link = e.target.closest("#buy-coffee-btn, [data-external-url]");
+  if (!link) return;
+  e.preventDefault();
+  const url = link.getAttribute("href") || link.dataset.externalUrl;
+  if (!url || !/^https?:\/\//i.test(url)) return;
+
+  const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
+  if (typeof invoke === "function") {
+    try {
+      await invoke("open_external_url", { url });
+      return;
+    } catch (err) {
+      console.warn("[buy-coffee] invoke open_external_url failed:", err);
+    }
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+});

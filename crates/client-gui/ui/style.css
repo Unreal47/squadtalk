@@ -1130,3 +1130,92 @@ html, body {
     white-space: nowrap;
     padding: 6px 9px;
 }
+/* === FULLSCREEN-LIKE SETTINGS MODAL === */
+#settings-modal.modal-backdrop {
+    padding: 24px !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
+}
+
+#settings-modal .modal-box,
+#settings-modal .modal-box.modal-wide,
+#settings-modal .modal-wide {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+#settings-modal .modal-body,
+#settings-modal .settings-body {
+    flex: 1 1 auto !important;
+    overflow-y: auto !important;
+    max-height: none !important;
+}
+
+#settings-modal [data-settings-panel="audio"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(340px, 1fr));
+    gap: 14px;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    #settings-modal [data-settings-panel="audio"] {
+        grid-template-columns: 1fr;
+    }
+}
+
+#settings-modal .settings-footer {
+    flex: 0 0 auto !important;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+/* === MODAL CLOSE BUTTON FIX === */
+.modal-head .modal-close,
+#settings-modal .modal-close {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    flex: 0 0 32px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 22px !important;
+    line-height: 1 !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    color: var(--text-dim) !important;
+}
+
+.modal-head .modal-close:hover,
+#settings-modal .modal-close:hover {
+    color: var(--text) !important;
+    background: var(--panel-hover) !important;
+}
+/* === UPDATE BADGE ON SETTINGS BTN === */
+#settings-btn.has-update {
+    position: relative;
+    border-color: var(--accent);
+}
+#settings-btn.has-update::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--speak);
+    display: inline-block;
+    margin-left: 2px;
+    box-shadow: 0 0 6px var(--speak);
+}
+/* === HIDE EXTRA STATUSBAR CHIPS === */
+.statusbar .mode-chip,
+.statusbar .tls-chip,
+.statusbar .codec-chip,
+.statusbar [data-codec-info],
+.statusbar .status-group > span:last-child:not(.error-chip):not(.mode-chip):not(.tls-chip) {
+    display: none !important;
+}

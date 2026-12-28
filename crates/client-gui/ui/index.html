@@ -168,7 +168,7 @@
                 <span id="tls-chip" class="tls-chip">QUIC · TLS 1.3</span>
                 <span class="codec-label">Opus · Auto-Resample</span>
             </div>
-        </footer>
+        <span id="app-version-badge" style="font-size:11px;opacity:0.75;margin-right:8px;">v0.3.4</span></footer>
     </div>
 
     <div id="ctx-menu" class="ctx-menu hidden" role="menu"></div>
@@ -444,9 +444,26 @@
                 </div>
             </div>
 
-            <div class="modal-foot">
+            
+                <div style="padding:0 16px 12px;">
+                    <div class="settings-section" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);">
+                        <div class="settings-row-head">
+                            <span class="settings-title" data-i18n="update.title">Aktualizacje</span>
+                            <span id="settings-app-version" style="font-size:12px;opacity:0.75;">v0.3.4</span>
+                        </div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                            <button id="check-update-btn" data-action="check-update" type="button" class="btn btn-subtle" data-i18n="update.checkBtn">Sprawdź aktualizacje</button>
+                            <button id="apply-update-btn" data-action="apply-update" type="button" class="btn btn-accent" data-i18n="update.applyBtn" disabled>Zainstaluj aktualizację</button>
+                        </div>
+                        <div id="update-status" data-update-status class="settings-hint" role="status" aria-live="polite" style="margin-top:8px;"></div>
+                    </div>
+                </div>
+                <div class="modal-foot">
                 <button id="reset-audio-btn" type="button" class="btn btn-subtle" data-i18n="btn.defaults">Domyślne</button>
-                <button type="button" class="btn btn-accent" data-close="settings-modal" data-i18n="btn.done">Gotowe</button>
+                <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:12px;">
+  <a id="buy-coffee-btn" class="link-btn" href="https://buymeacoffee.com/squadtalk" data-external-url="https://buymeacoffee.com/squadtalk" target="_blank" rel="noopener noreferrer" style="font-size:12px;opacity:0.85;">Buy Me a Coffee</a>
+  <button type="button" class="btn btn-accent" data-close="settings-modal" data-i18n="btn.done">Gotowe</button>
+</div>
             </div>
         </div>
     </div>

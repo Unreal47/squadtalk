@@ -984,6 +984,27 @@ fn toggle_main_window(app: &AppHandle) {
 }
 
 fn main() {
+#[tauri::command]
+fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "settings",
+        tauri::WebviewUrl::App("settings.html".into()),
+    )
+    .title("SquadTalk — Ustawienia")
+    .inner_size(680.0, 560.0)
+    .resizable(true)
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
     tauri::Builder::default()
         .manage(AppState {
             next_id: Mutex::new(0),
@@ -1072,11 +1093,13 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
-        })
-        .invoke_handler(tauri::generate_handler![
+        }).invoke_handler(tauri::generate_handler![
+            open_settings_window,
             updater::check_update,
             updater::apply_update,
             set_tray_colors,

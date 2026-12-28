@@ -247,7 +247,20 @@ const BUILTIN_LOCALES = {
     "conn.passwordOpt":  "Hasło (opcj.)",
     "conn.passwordTitle":  "Hasło serwera (opcjonalnie)",
     "fav.savePassword":  "Zapisz hasło",
-    "fav.savePasswordTitle":  "Zapisz hasło serwera w ulubionych"
+    "fav.savePasswordTitle":  "Zapisz hasło serwera w ulubionych",
+        "update.title": "Aktualizacje",
+    "update.currentVersion": "Wersja",
+    "update.checkBtn": "Sprawdź aktualizacje",
+    "update.applyBtn": "Zainstaluj aktualizację",
+    "update.checking": "Sprawdzanie aktualizacji...",
+    "update.available": "Dostępna wersja: {version}",
+    "update.upToDate": "Masz najnowszą wersję.",
+    "update.notFound": "Nie znaleziono opublikowanego wydania (404).",
+    "update.checkFailed": "Błąd sprawdzania aktualizacji: {error}",
+    "update.applying": "Pobieranie i instalacja aktualizacji...",
+    "update.started": "Uruchomiono aktualizację. Aplikacja zamknie się, aby zastosować zmiany.",
+    "update.downloadNotFound": "Nie można pobrać wydania (404).",
+    "update.applyFailed": "Aktualizacja nie powiodła się: {error}",
 },
     en: {
     "_meta":  {

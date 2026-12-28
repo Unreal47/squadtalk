@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SquadTalk — Ustawienia</title>
+  <style>
+    html, body { margin: 0; padding: 16px; background: #14171d; color: #e6e9ef; font-family: system-ui, sans-serif; }
+    .box { display: flex; flex-direction: column; gap: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    button { padding: 8px 12px; border-radius: 6px; border: 1px solid #3a4150; background: #222733; color: #fff; cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #update-status { font-size: 13px; color: #b7c0d1; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Ustawienia</h2>
+    <div class="row">
+      <span id="settings-app-version">v0.3.4</span>
+      <button id="check-update-btn" data-action="check-update" type="button">Sprawdź aktualizacje</button>
+      <button id="apply-update-btn" data-action="apply-update" type="button" disabled>Zainstaluj aktualizację</button>
+    </div>
+    <div id="update-status" data-update-status role="status" aria-live="polite"></div>
+  </div>
+  <script>
+    (function () {
+      const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.tauri?.invoke;
+      const verEl = document.getElementById("settings-app-version");
+      const statusEl = document.getElementById("update-status");
+      const applyBtn = document.getElementById("apply-update-btn");
+
+      document.getElementById("check-update-btn")?.addEventListener("click", async () => {
+        if (!invoke) { if (statusEl) statusEl.textContent = "Brak __TAURI__.invoke"; return; }
+        if (statusEl) statusEl.textContent = "Sprawdzanie...";
+        try {
+          const info = await invoke("check_update");
+          if (info?.current_version && verEl) verEl.textContent = "v" + String(info.current_version).replace(/^v/, "");
+          const hasUpd = Boolean(info?.has_update ?? info?.update_available);
+          if (applyBtn) applyBtn.disabled = !hasUpd;
+          if (statusEl) statusEl.textContent = hasUpd ? ("Dostępna: " + (info.latest_version ?? info.version ?? "")) : ("Aktualna: " + (info?.current_version ?? ""));
+        } catch (e) {
+          if (statusEl) statusEl.textContent = String(e);
+        }
+      });
+
+      applyBtn?.addEventListener("click", async () => {
+        if (!invoke) return;
+        try { await invoke("apply_update"); } catch (e) { if (statusEl) statusEl.textContent = String(e); }
+      });
+    })();
+  </script>
+</body>
+</html>
