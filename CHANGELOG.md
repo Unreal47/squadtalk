@@ -4,6 +4,14 @@ All notable changes to SquadTalk are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+## [0.4.1] - 2026-12-28
+
+### Fixed
+- **Auto-updater UI (`app.js`):** Fixed update detection to check `info.has_update` (falling back to `info.available`) and read `info.latest_tag` instead of `info.latest_version`/`info.version`, matching the `UpdateInfo` payload returned by `updater.rs`.
+- **Settings updater dialog (`settings.html`):** Fixed displayed update version to read `info.latest_tag` so available releases show their tag properly instead of an empty string.
+
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
