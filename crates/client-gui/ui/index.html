@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SquadTalk</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <div class="shell">
+        <header class="topbar">
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                        <path d="M4 12v0M8 8v8M12 5v14M16 9v6M20 12v0" />
+                    </svg>
+                </span>
+                <span class="brand-name">SquadTalk</span>
+            </div>
+
+            <form id="connect-form" class="connect-bar" autocomplete="off">
+                <label class="top-field field-server" data-i18n-title="topbar.serverTitle" title="Adres serwera (IP:PORT lub domena:PORT)">
+                    <span data-i18n="topbar.server">Serwer</span>
+                    <input id="server-input" type="text" value="127.0.0.1:9987" spellcheck="false" required />
+                </label>
+                <label class="top-field field-nick" data-i18n-title="topbar.nickTitle" title="Twój widoczny nick">
+                    <span data-i18n="topbar.nick">Nick</span>
+                    <input id="nick-input" type="text" value="Gracz" maxlength="24" spellcheck="false" required />
+                </label>
+                                <label class="top-field field-nick" title="Hasło serwera (opcjonalnie)">
+                    <input id="server-password-input" type="password" data-i18n-placeholder="conn.passwordOpt" placeholder="Hasło (opcj.)" autocomplete="off" / data-i18n-title="conn.passwordTitle" title="Server password (optional)">
+                </label>
+                <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-dim);cursor:pointer;white-space:nowrap;" title="Zapisz hasło w Ulubionych">
+                    <input id="save-password-chk" type="checkbox" / data-i18n-title="conn.passwordTitle" title="Server password (optional)">
+                    <span><span data-i18n="conn.save">Zapisz</span></span>
+                </label>
+                <button id="fav-star-btn" class="icon-only-btn" type="button" data-i18n-title="topbar.favTitle" title="Dodaj / usuń z Ulubionych">☆</button>
+                <button id="connect-btn" class="btn btn-accent" type="submit" data-i18n="topbar.connect">Połącz</button>
+            </form>
+
+            <div class="audio-controls">
+                <button id="admin-btn" class="toggle-btn hidden" type="button" data-i18n-title="topbar.adminTitle" title="Zaloguj jako administrator (token)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z" />
+                    </svg>
+                    <span id="admin-btn-label" data-i18n="topbar.admin">Admin</span>
+                </button>
+
+                <button id="mute-btn" class="toggle-btn" type="button" data-i18n-title="topbar.muteTitle" title="Wycisz / włącz mikrofon">
+                    <svg class="icon-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <rect x="9" y="3" width="6" height="11" rx="3" />
+                        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+                    </svg>
+                    <svg class="icon-off" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <rect x="9" y="3" width="6" height="11" rx="3" />
+                        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M3 3l18 18" />
+                    </svg>
+                    <span data-i18n="topbar.mic">Mikrofon</span>
+                </button>
+
+                <button id="deafen-btn" class="toggle-btn" type="button" data-i18n-title="topbar.deafenTitle" title="Wycisz / włącz dźwięk">
+                    <svg class="icon-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <path d="M4 13a8 8 0 0 1 16 0" />
+                        <rect x="3" y="13" width="4" height="7" rx="1.5" />
+                        <rect x="17" y="13" width="4" height="7" rx="1.5" />
+                    </svg>
+                    <svg class="icon-off" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <path d="M4 13a8 8 0 0 1 16 0" />
+                        <rect x="3" y="13" width="4" height="7" rx="1.5" />
+                        <rect x="17" y="13" width="4" height="7" rx="1.5" />
+                        <path d="M3 3l18 18" />
+                    </svg>
+                    <span data-i18n="topbar.sound">Dźwięk</span>
+                </button>
+
+                <span id="e2ee-badge" class="hidden" data-i18n-title="p2p.badgeTitle" title="Szyfrowanie End-to-End (X25519 + ChaCha20-Poly1305)" style="font-size:11px;padding:2px 7px;border-radius:999px;background:rgba(46,204,113,0.16);color:#2ecc71;border:1px solid rgba(46,204,113,0.4);font-weight:600;">🔒 E2EE</span>
+                <button id="p2p-btn" class="toggle-btn" type="button" data-i18n-title="p2p.btnTitle" title="Tryb P2P (E2EE) — Utwórz pokój lub dołącz przez Invite Code">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                    </svg>
+                    <span>P2P</span>
+                </button>
+                <button id="soundboard-btn" class="toggle-btn" type="button" data-i18n-title="sb.btnTitle" title="Soundboard (lokalne pliki WAV)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18V5l12-2v13"></path>
+                        <circle cx="6" cy="18" r="3"></circle>
+                        <circle cx="18" cy="16" r="3"></circle>
+                    </svg>
+                    <span>Soundboard</span>
+                </button>
+                <button id="settings-btn" class="toggle-btn" type="button" data-i18n-title="topbar.settingsTitle" title="Ustawienia audio, wyglądu i języka">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="3" />
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                    </svg>
+                    <span data-i18n="topbar.settings">Ustawienia</span>
+                </button>
+            </div>
+        </header>
+
+        <div id="favorites-bar" class="favorites-bar">
+            <span class="fav-label" data-i18n="favorites.label">Ulubione</span>
+            <div id="fav-list" class="fav-list"></div>
+        </div>
+
+        <main class="workspace">
+            <aside id="tree-pane" class="pane tree-pane">
+                <div class="pane-header">
+                    <span data-i18n="pane.channels">Kanały</span>
+                    <div class="header-actions">
+                        <button id="new-channel-btn" class="mini-header-btn hidden" type="button" data-i18n-title="pane.newChannelTitle" title="Utwórz nowy kanał (Admin)">+ Kanał</button>
+                        <span id="tree-status-pill" class="pill pill-off">Offline</span>
+                    </div>
+                </div>
+                <div id="channel-tree" class="tree-scroll" role="tree"></div>
+            </aside>
+
+            <div id="v-splitter" class="splitter splitter-v" data-i18n-title="splitter.vTitle" title="Zmień szerokość panelu"></div>
+
+            <section id="detail-pane" class="pane detail-pane">
+                <div class="pane-header">
+                    <span data-i18n="pane.details">Szczegóły</span>
+                    <span id="detail-kind" class="muted-label">Info</span>
+                </div>
+                <div id="detail-body" class="detail-body"></div>
+            </section>
+        </main>
+
+        <div id="h-splitter" class="splitter splitter-h" data-i18n-title="splitter.hTitle" title="Zmień wysokość panelu"></div>
+
+        <section id="dock-pane" class="dock-pane">
+            <div class="dock-bar">
+                <div class="tabs">
+                    <button id="tab-events" class="tab active" type="button" data-i18n="tab.events">Zdarzenia</button>
+                    <button id="tab-server" class="tab" type="button" data-i18n="tab.serverChat">Czat serwera</button>
+                    <button id="tab-channel" class="tab" type="button" data-i18n="tab.channelChat">Czat kanału</button>
+                </div>
+                <button id="clear-log-btn" class="link-btn" type="button" data-i18n="btn.clearLogs">Wyczyść logi</button>
+            </div>
+
+            <div id="log-scroll" class="log-scroll">
+                <div id="log-list" class="log-list"></div>
+            </div>
+
+            <div id="pending-image-bar" class="pending-image-bar hidden">
+                <img id="pending-thumb" alt="Podgląd załącznika" />
+                <span id="pending-name"></span>
+                <button id="pending-remove" class="link-btn" type="button" data-i18n="btn.remove">Usuń</button>
+            </div>
+
+            <form id="chat-form" class="chat-form" autocomplete="off">
+                <input id="image-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+                <button id="attach-btn" class="btn btn-subtle icon-pad" type="button" data-i18n-title="chat.attachTitle" title="Załącz obraz (PNG/JPG/WebP/GIF)">📎</button>
+                <input id="chat-input" type="text" data-i18n-placeholder="chat.inputPh" placeholder="Wiadomość lub Ctrl+V, aby wkleić obraz..." />
+                <button class="btn btn-accent" type="submit" data-i18n="btn.send">Wyślij</button>
+            </form>
+        </section>
+
+        <footer class="statusbar">
+            <div class="status-group">
+                <span id="status-dot" class="status-dot"></span>
+                <span id="status-text" data-i18n="status.disconnected">Rozłączono</span>
+            </div>
+            <div class="status-group status-right">
+                <span id="error-chip" class="error-chip hidden"></span>
+                <span id="tx-mode-chip" class="mode-chip" data-i18n-title="status.txModeTitle" title="Tryb nadawania (kliknij, aby otworzyć Ustawienia)">VAD</span>
+                <span id="tls-chip" class="tls-chip">QUIC · TLS 1.3</span>
+                <span class="codec-label">Opus · Auto-Resample</span>
+            </div>
+        </footer>
+    </div>
+
+    <div id="ctx-menu" class="ctx-menu hidden" role="menu"></div>
+
+    <!-- Modal: Soundboard (lokalne WAV, bez limitu długości) -->
+    <!-- Modal: P2P (E2EE) -->
+    <div id="p2p-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-box modal-wide">
+            <div class="modal-head">
+                <span data-i18n="p2p.title">Tryb P2P — Szyfrowanie E2EE 🔒</span>
+                <button type="button" class="link-btn modal-close" id="p2p-close-btn">×</button>
+            </div>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                    <strong style="font-size:12px;" data-i18n="p2p.createHead">Utwórz pokój P2P (generuj Invite Code)</strong>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+<input id="p2p-room-name" type="text" data-i18n-placeholder="p2p.roomPh" placeholder="Nazwa pokoju (np. Squad)" style="flex:1;min-width:130px;" />
+</div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+                            <input id="p2p-has-pass" type="checkbox" / data-i18n-title="conn.passwordTitle" title="Server password (optional)">
+                            <span data-i18n="p2p.requirePass">Wymagaj hasła</span>
+                        </label>
+                        <button id="p2p-create-btn" type="button" class="btn btn-accent" data-i18n="p2p.createBtn">Utwórz krótki kod</button>
+                        <button id="p2p-copy-btn" type="button" class="btn btn-subtle" disabled data-i18n="p2p.copyBtn">Kopiuj kod</button>
+                    </div>
+                    <input id="p2p-invite-out" type="text" readonly data-i18n-placeholder="p2p.outPh" placeholder="Wygenerowany kod ST-P2P-..." style="font-family:monospace;font-size:11px;" />
+                </div>
+                <hr style="border:none;border-top:1px solid var(--border);" />
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                    <strong style="font-size:12px;" data-i18n="p2p.joinHead">Dołącz przez Invite Code</strong>
+                    <div style="display:flex;gap:6px;">
+                        <input id="p2p-invite-in" type="text" data-i18n-placeholder="p2p.inPh" placeholder="Wklej kod ST-P2P-..." style="flex:1;font-family:monospace;font-size:11px;" />
+                        <button id="p2p-decode-btn" type="button" class="btn btn-accent" data-i18n="p2p.decodeBtn">Dołącz kodem</button>
+                    </div>
+                    <div id="p2p-status" style="font-size:12px;color:var(--text-dim);"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="soundboard-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-box modal-wide">
+            <div class="modal-head">
+                <span data-i18n="sb.title">Soundboard (WAV)</span>
+                <button type="button" class="link-btn modal-close" id="sb-close-btn">×</button>
+            </div>
+            <div class="modal-body" style="max-height: 75vh; overflow-y: auto; display:flex; flex-direction:column; gap:12px;">
+                <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
+                        <span data-i18n="sb.volume">Głośność:</span>
+                        <input id="sb-volume" type="range" min="0" max="200" value="80" style="width:110px;" />
+                        <span id="sb-volume-val">80%</span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+                        <input id="sb-monitor" type="checkbox" checked />
+                        <span data-i18n="sb.monitor">Odsłuch lokalny</span>
+                    </label>
+                    <button id="sb-stop-btn" type="button" class="btn btn-subtle" style="margin-left:auto;" data-i18n="sb.stop">■ Stop</button>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <input id="sb-name-input" type="text" data-i18n-placeholder="sb.namePh" placeholder="Nazwa (np. Fanfary)" style="flex:1; min-width:120px;" />
+                    <input id="sb-path-input" type="text" data-i18n-placeholder="sb.pathPh" placeholder="Pełna ścieżka do .wav (np. C:\audio\klip.wav)" style="flex:2; min-width:200px;" />
+                    <button id="sb-pick-btn" type="button" class="btn btn-subtle" data-i18n="sb.pickBtn" style="white-space:nowrap;">Wybierz .wav</button>
+                    <button id="sb-add-btn" type="button" class="btn btn-accent" data-i18n="sb.add">Dodaj</button>
+                </div>
+                <div id="sb-list" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Ustawienia (Audio / Wygląd i kolory / Język) -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal-box modal-wide">
+            <div class="modal-head">
+                <span data-i18n="settings.title">Ustawienia</span>
+                <button type="button" class="link-btn modal-close" data-close="settings-modal">×</button>
+            </div>
+
+            <div class="settings-tabs">
+                <button type="button" class="settings-tab-btn active" data-settings-tab="audio" data-i18n="settings.tabAudio">Audio</button>
+                <button type="button" class="settings-tab-btn" data-settings-tab="appearance" data-i18n="settings.tabAppearance">Wygląd i kolory</button>
+                <button type="button" class="settings-tab-btn" data-settings-tab="language" data-i18n="settings.tabLanguage">Język</button>
+            </div>
+
+            <div class="modal-body" style="max-height: 75vh; overflow-y: auto;">
+                <div data-settings-panel="audio">
+                    <div class="settings-section">
+                        <div class="settings-row-head">
+                            <span class="settings-title" data-i18n="audio.devices" data-i18n="settings.devices">Devices</span>
+                            <button id="refresh-devices-btn" type="button" class="link-btn" data-i18n="audio.refresh" data-i18n="settings.refreshList">Refresh list</button>
+                        </div>
+                        <label class="modal-field">
+                            <span data-i18n="audio.input" data-i18n="settings.micInput">Microphone (Input)</span>
+                            <select id="set-input-device" class="ts-select"></select>
+                        </label>
+                        <label class="modal-field">
+                            <span data-i18n="audio.output" data-i18n="settings.spkOutput">Headphones / Speakers (Output)</span>
+                            <select id="set-output-device" class="ts-select"></select>
+                        </label>
+                    </div>
+
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="audio.volumeNs">Głośność i tłumienie tła</span>
+                        <div class="modal-field">
+                            <div class="slider-head">
+                                <label for="set-mic-gain" data-i18n="audio.micGain" data-i18n="settings.micBoost">Microphone boost</label>
+                                <span id="set-mic-gain-val" class="mono-val">100%</span>
+                            </div>
+                            <input id="set-mic-gain" type="range" min="0" max="250" step="5" value="100" />
+                        </div>
+                        <div class="modal-field">
+                            <div class="slider-head">
+                                <label for="set-master-gain" data-i18n="audio.masterGain" data-i18n="settings.masterVol">Master incoming volume</label>
+                                <span id="set-master-gain-val" class="mono-val">100%</span>
+                            </div>
+                            <input id="set-master-gain" type="range" min="0" max="200" step="5" value="100" />
+                        </div>
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-dim);">
+                            <input id="set-ns-enabled" type="checkbox" checked />
+                            <span data-i18n="audio.noiseSuppress">Noise suppression</span>
+                        </label>
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-dim);margin-top:6px;">
+                            <input id="set-auto-leveling" type="checkbox" />
+                            <span data-i18n="audio.autoLeveling">Auto-leveling (AGC — wyrównywanie głośności przed enkoderem)</span>
+                        </label>
+                        <div class="ptt-row" style="margin-top:8px;align-items:center;">
+                            <button id="mic-test-btn" type="button" class="btn btn-subtle" data-i18n="audio.micTestStart">Mic Test (Loopback)</button>
+                            <span id="mic-test-status" class="settings-hint" data-i18n="audio.micTestHint">Blokuje nadawanie TX na czas testu.</span>
+                        </div>
+                    </div>
+                            <div class="modal-field">
+                                <div class="slider-head">
+                                    <label for="speechGuardRange" data-i18n="audio.speechGuard">Click &amp; rustle reduction (SpeechGuard)</label>
+                                    <span id="speechGuardVal" class="mono-val">75%</span>
+                                </div>
+                                <input id="speechGuardRange" type="range" min="0" max="100" step="5" value="75" />
+                            </div>
+
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="audio.txMode" data-i18n="audio.txMode">Transmit mode</span>
+                        <div class="segmented">
+                            <button id="mode-vad-btn" type="button" class="seg-btn active" data-i18n="audio.vad">Aktywacja głosem (VAD)</button>
+                            <button id="mode-ptt-btn" type="button" class="seg-btn" data-i18n="audio.ptt">Push-to-Talk (PTT)</button>
+                        </div>
+
+                        <div id="vad-panel" class="sub-panel">
+                            <div class="slider-head">
+                                <span data-i18n="audio.vadThreshold">Próg bramki szumów</span>
+                                <span id="set-vad-val" class="mono-val">7%</span>
+                            </div>
+                            <div class="vad-meter">
+                                <div id="vad-meter-fill" class="vad-meter-fill"></div>
+                                <div id="vad-threshold-marker" class="vad-marker"></div>
+                            </div>
+                            <input id="set-vad-threshold" type="range" min="0" max="100" step="1" value="7" />
+                            <div id="vad-hint" class="settings-hint" data-i18n="audio.vadHint">
+                                Ustaw znacznik tuż powyżej szumu tła. Połącz się z serwerem, aby widzieć pasek na żywo.
+                            </div>
+                        </div>
+
+                        <div id="ptt-panel" class="sub-panel hidden">
+                            <div class="modal-field">
+                                <label for="set-ptt-select" data-i18n="audio.pttKey">Klawisz Push-to-Talk (działa globalnie, również w grach)</label>
+<div class="ptt-row">
+                                    <select id="set-ptt-select" class="ts-select">
+                                        <option value="86">V</option>
+                                        <option value="164">Left Alt</option>
+                                        <option value="162">Left Ctrl</option>
+                                        <option value="20">Caps Lock</option>
+                                        <option value="192">~ (Tilde)</option>
+                                        <option value="5">Mouse 4</option>
+                                        <option value="6">Mouse 5</option>
+                                        <option value="4">Middle Mouse</option>
+                                        <option value="66">B</option>
+                                        <option value="84">T</option>
+                                        <option value="88">X</option>
+                                        <option value="90">Z</option>
+                                    </select>
+                                    <button id="record-ptt-btn" type="button" class="btn btn-subtle" data-i18n="audio.recordKey">Nagraj klawisz</button>
+                                </div>
+                            </div>
+
+                            <div class="settings-hint" data-i18n="audio.pttHint">
+                                Przytrzymaj wybrany klawisz, aby mówić (po puszczeniu dźwięk podtrzymywany jest jeszcze przez 200 ms).
+                            </div>
+                        </div>
+                    </div>
+
+
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="audio.hotkeysTitle">Globalne skróty (Mute / Deafen)</span>
+                        <div class="modal-field">
+                            <label for="set-mute-input" data-i18n="audio.muteHotkey">Globalny skrót — wyciszenie mikrofonu (Mute)</label>
+                            <div class="ptt-row">
+                                <input id="set-mute-input" type="text" readonly class="ts-input" data-i18n-placeholder="audio.hotkeyPlaceholder" placeholder="Brak (kliknij, aby przypisać)" style="flex:1;cursor:pointer;font-family:monospace;" />
+                                <button id="record-mute-btn" type="button" class="btn btn-subtle" data-i18n="audio.recordShort">Nagraj</button>
+                                <button id="clear-mute-btn" type="button" class="btn btn-subtle" data-i18n="audio.clearShort">Wyczyść</button>
+                            </div>
+                        </div>
+                        <div class="modal-field">
+                            <label for="set-deafen-input" data-i18n="audio.deafenHotkey">Globalny skrót — wyciszenie ogólne (Deafen)</label>
+                            <div class="ptt-row">
+                                <input id="set-deafen-input" type="text" readonly class="ts-input" data-i18n-placeholder="audio.hotkeyPlaceholder" placeholder="Brak (kliknij, aby przypisać)" style="flex:1;cursor:pointer;font-family:monospace;" />
+                                <button id="record-deafen-btn" type="button" class="btn btn-subtle" data-i18n="audio.recordShort">Nagraj</button>
+                                <button id="clear-deafen-btn" type="button" class="btn btn-subtle" data-i18n="audio.clearShort">Wyczyść</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="audio.sfxTitle">Dźwięki akcji (SFX)</span>
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-dim);">
+                            <input id="set-sfx-enabled" type="checkbox" checked />
+                            <span data-i18n="audio.sfxEnabled">Włącz dźwięki zdarzeń (wejście, wyjście, mute, czat)</span>
+                        </label>
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-dim);">
+                            <input id="set-sfx-channel-only" type="checkbox" checked />
+                            <span data-i18n="audio.sfxChannelOnly">Powiadomienia o wejściu/wyjściu tylko na moim kanale</span>
+                        </label>
+                        <div class="modal-field">
+                            <div class="slider-head">
+                                <label for="set-sfx-vol" data-i18n="audio.sfxVol">Głośność dźwięków SFX</label>
+                                <span id="set-sfx-vol-val" class="mono-val">65%</span>
+                            </div>
+                            <input id="set-sfx-vol" type="range" min="0" max="150" step="5" value="65" />
+                        </div>
+                    </div>
+                </div>
+
+                <div data-settings-panel="appearance" class="hidden">
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="settings.bgPreset">Kolor tła</span>
+                        <div id="bg-presets" class="theme-presets"></div>
+                        <div class="color-picker-row">
+                            <input id="set-bg-picker" type="color" value="#0f131a" />
+                            <span class="settings-hint" data-i18n="settings.bgHint">Własny kolor tła (panele i tekst dobierają się automatycznie).</span>
+                        </div>
+                    </div>
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="settings.themePreset">Motyw kolorystyczny</span>
+                        <div id="theme-presets" class="theme-presets"></div>
+                    </div>
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="settings.accentColor">Własny kolor akcentu</span>
+                        <div class="color-picker-row">
+                            <input id="set-accent-picker" type="color" value="#14b8a6" />
+                            <span class="settings-hint" data-i18n="settings.accentHint">Zmienia kolor przycisków, aktywnych zakładek i obwódek w całym SquadTalk.</span>
+                        </div>
+                    </div>
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="settings.trayIcons">Ikona w zasobniku (Tray)</span>
+                        <div class="color-picker-row">
+                            <input id="set-tray-idle-picker" type="color" value="#14b8a6" />
+                            <span class="settings-hint" data-i18n="settings.trayIdle">Kolor ikony: cisza (Idle)</span>
+                        </div>
+                        <div class="color-picker-row">
+                            <input id="set-tray-speaking-picker" type="color" value="#34d399" />
+                            <span class="settings-hint" data-i18n="settings.traySpeaking">Kolor ikony: mówienie (Speaking)</span>
+                        </div>
+                    </div>
+                </div>
+                <div data-settings-panel="language" class="hidden">
+                    <div class="settings-section">
+                        <label class="modal-field">
+                            <span data-i18n="settings.languageLabel">Język interfejsu</span>
+                            <select id="set-lang-select" class="ts-select"></select>
+                        </label>
+                        <div class="settings-hint">
+                            <span data-i18n="settings.langHint">Nowe języki dodasz przez wrzucenie pliku .json do folderu locales/.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-foot">
+                <button id="reset-audio-btn" type="button" class="btn btn-subtle" data-i18n="btn.defaults">Domyślne</button>
+                <button type="button" class="btn btn-accent" data-close="settings-modal" data-i18n="btn.done">Gotowe</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="admin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="admin-form" class="modal-box" autocomplete="off">
+            <div class="modal-head">
+                <span data-i18n="modal.adminTitle">Autoryzacja administratora</span>
+                <button type="button" class="link-btn modal-close" data-close="admin-modal">×</button>
+            </div>
+            <div class="modal-body">
+                <label class="modal-field">
+                    <span data-i18n="modal.adminTokenLabel">Token administratora (z konsoli serwera lub admin_token.txt)</span>
+                    <input id="admin-token-input" type="password" required />
+                </label>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-subtle" data-close="admin-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button type="submit" class="btn btn-accent" data-i18n="btn.authorize">Autoryzuj</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="kick-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="kick-form" class="modal-box" autocomplete="off">
+            <div class="modal-head">
+                <span id="kick-modal-title" data-i18n="modal.kickUser">Wyrzuć użytkownika</span>
+                <button type="button" class="link-btn modal-close" data-close="kick-modal">×</button>
+            </div>
+            <div class="modal-body">
+                <label class="modal-field">
+                    <span data-i18n="modal.kickReason">Powód (opcjonalny)</span>
+                    <input id="kick-reason-input" type="text" maxlength="120" placeholder="np. Naruszenie regulaminu" data-i18n-placeholder="modal.kickReasonPh" />
+                </label>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-subtle" data-close="kick-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button type="submit" class="btn btn-danger" data-i18n="btn.kick">Wyrzuć</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="channel-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="channel-form" class="modal-box" autocomplete="off">
+            <div class="modal-head">
+                <span data-i18n="modal.newChannelTitle">Nowy kanał</span>
+                <button type="button" class="link-btn modal-close" data-close="channel-modal">×</button>
+            </div>
+            <div class="modal-body">
+                <label class="modal-field">
+                    <span data-i18n="modal.channelName">Nazwa kanału</span>
+                    <input id="ch-name-input" type="text" maxlength="32" required />
+                </label>
+                <label class="modal-field">
+                    <span data-i18n="modal.channelDesc">Opis (opcjonalny)</span>
+                    <input id="ch-desc-input" type="text" maxlength="120" />
+                </label>
+                <div class="modal-row-2">
+                    <label class="modal-field">
+                        <span data-i18n="modal.channelPass">Hasło (opcjonalne)</span>
+                        <input id="ch-pass-input" type="password" / data-i18n-title="conn.passwordTitle" title="Server password (optional)">
+                    </label>
+                    <label class="modal-field">
+                        <span data-i18n="modal.channelLimit">Limit osób (0 = brak)</span>
+                        <input id="ch-limit-input" type="number" min="0" max="500" value="0" />
+                    </label>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-subtle" data-close="channel-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button type="submit" class="btn btn-accent" data-i18n="btn.create">Utwórz</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="password-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="password-form" class="modal-box" autocomplete="off">
+            <div class="modal-head">
+                <span id="pw-modal-title" data-i18n="modal.pwDefaultTitle">Hasło do kanału</span>
+                <button type="button" class="link-btn modal-close" data-close="password-modal">×</button>
+            </div>
+            <div class="modal-body">
+                <label class="modal-field">
+                    <span data-i18n="modal.pwLabel">Podaj hasło</span>
+                    <input id="pw-input" type="password" required />
+                </label>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-subtle" data-close="password-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button type="submit" class="btn btn-accent" data-i18n="btn.join">Wejdź</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="lightbox" class="lightbox hidden">
+        <img id="lightbox-img" alt="Enlarged image" />
+    </div>
+
+    <script src="i18n.js"></script>
+    <script src="theme.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

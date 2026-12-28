@@ -1,0 +1,10 @@
+[package]
+name = "dsp-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+opus.workspace = true
+protocol.workspace = true
+thiserror.workspace = true

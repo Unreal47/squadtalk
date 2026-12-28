@@ -1,0 +1,9 @@
+/target
+.bak_*
+.vs/
+admin_token.txt
+admins.json
+server_cert.der
+server_key.der
+*.pem
+*.der

@@ -1,0 +1,305 @@
+pub mod p2p;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+pub const PROTOCOL_VERSION: u8 = 2;
+pub const SAMPLE_RATE: u32 = 48_000;
+/// 20 ms przy 48 kHz
+pub const FRAME_SAMPLES: usize = 960;
+/// Bezpiecznie poniżej minimalnego MTU datagramów QUIC
+pub const MAX_UDP_PACKET: usize = 1200;
+pub const HEADER_LEN: usize = 16;
+
+pub const MAX_CONTROL_FRAME: usize = 3 * 1024 * 1024;
+pub const MAX_IMAGE_DATA_URL_LEN: usize = 2_450_000;
+pub const MAX_IMAGE_RAW_BYTES: usize = 1_800_000;
+pub const MAX_IMAGE_DIMENSION: usize = 2560;
+pub const MAX_IMAGE_PIXELS: u64 = 4_194_304;
+pub const MAX_CHAT_TEXT_LEN: usize = 1000;
+pub const MAX_NICK_LEN: usize = 24;
+pub const MAX_CHANNEL_NAME_LEN: usize = 32;
+pub const MAX_CHANNEL_DESC_LEN: usize = 120;
+pub const MAX_KICK_REASON_LEN: usize = 120;
+
+#[derive(Debug, Error)]
+pub enum ProtocolError {
+    #[error("pakiet jest za krótki ({0} B)")]
+    TooShort(usize),
+    #[error("pakiet przekracza limit ({0} B)")]
+    PacketTooLarge(usize),
+    #[error("nieobsługiwana wersja protokołu: {0}")]
+    UnsupportedVersion(u8),
+    #[error("nieznany typ pakietu: {0}")]
+    UnknownPacketType(u8),
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PacketType {
+    Voice = 3,
+}
+
+impl TryFrom<u8> for PacketType {
+    type Error = ProtocolError;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            3 => Ok(Self::Voice),
+            other => Err(ProtocolError::UnknownPacketType(other)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PacketHeader {
+    pub version: u8,
+    pub packet_type: PacketType,
+    pub room_id: u16,
+    pub sender_id: u32,
+    pub seq: u32,
+    pub timestamp: u32,
+}
+
+impl PacketHeader {
+    pub fn voice(room_id: u16, sender_id: u32, seq: u32, timestamp: u32) -> Self {
+        Self {
+            version: PROTOCOL_VERSION,
+            packet_type: PacketType::Voice,
+            room_id,
+            sender_id,
+            seq,
+            timestamp,
+        }
+    }
+}
+
+pub fn encode(
+    header: &PacketHeader,
+    payload: &[u8],
+    out: &mut [u8],
+) -> Result<usize, ProtocolError> {
+    let total = HEADER_LEN + payload.len();
+    if total > out.len() || total > MAX_UDP_PACKET {
+        return Err(ProtocolError::PacketTooLarge(total));
+    }
+
+    out[0] = header.version;
+    out[1] = header.packet_type as u8;
+    out[2..4].copy_from_slice(&header.room_id.to_be_bytes());
+    out[4..8].copy_from_slice(&header.sender_id.to_be_bytes());
+    out[8..12].copy_from_slice(&header.seq.to_be_bytes());
+    out[12..16].copy_from_slice(&header.timestamp.to_be_bytes());
+
+    if !payload.is_empty() {
+        out[HEADER_LEN..total].copy_from_slice(payload);
+    }
+
+    Ok(total)
+}
+
+pub fn decode(buf: &[u8]) -> Result<(PacketHeader, &[u8]), ProtocolError> {
+    if buf.len() < HEADER_LEN {
+        return Err(ProtocolError::TooShort(buf.len()));
+    }
+    if buf.len() > MAX_UDP_PACKET {
+        return Err(ProtocolError::PacketTooLarge(buf.len()));
+    }
+
+    let version = buf[0];
+    if version != PROTOCOL_VERSION {
+        return Err(ProtocolError::UnsupportedVersion(version));
+    }
+
+    let header = PacketHeader {
+        version,
+        packet_type: PacketType::try_from(buf[1])?,
+        room_id: u16::from_be_bytes([buf[2], buf[3]]),
+        sender_id: u32::from_be_bytes([buf[4], buf[5], buf[6], buf[7]]),
+        seq: u32::from_be_bytes([buf[8], buf[9], buf[10], buf[11]]),
+        timestamp: u32::from_be_bytes([buf[12], buf[13], buf[14], buf[15]]),
+    };
+
+    Ok((header, &buf[HEADER_LEN..]))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelInfo {
+    pub id: u16,
+    pub name: String,
+    pub desc: String,
+    pub has_password: bool,
+    pub is_default: bool,
+    pub max_users: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UserInfo {
+    pub user_id: u32,
+    pub identity_id: String,
+    pub nick: String,
+    pub room_id: u16,
+    pub muted: bool,
+    pub deafened: bool,
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatScope {
+    Server,
+    Channel,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMessage {
+    pub id: u64,
+    pub scope: ChatScope,
+    pub room_id: u16,
+    pub sender_id: u32,
+    pub sender_nick: String,
+    pub text: String,
+    pub image_data_url: Option<String>,
+    pub image_name: Option<String>,
+    pub timestamp_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ClientControlMsg {
+    #[serde(rename_all = "camelCase")]
+    Hello {
+        nick: String,
+        public_key_hex: String,
+        signature_hex: String,
+        muted: bool,
+        deafened: bool,
+        #[serde(default)]
+        password: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ClaimAdmin {
+        token: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SwitchRoom {
+        room_id: u16,
+        password: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    CreateChannel {
+        name: String,
+        desc: String,
+        password: Option<String>,
+        max_users: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    DeleteChannel {
+        room_id: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    KickUser {
+        target_user_id: u32,
+        reason: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    BanUser {
+        target_user_id: u32,
+        reason: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    MoveUser {
+        target_user_id: u32,
+        room_id: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetStatus {
+        muted: bool,
+        deafened: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    SendChat {
+        scope: ChatScope,
+        text: String,
+        image_data_url: Option<String>,
+        image_name: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ServerControlMsg {
+    #[serde(rename_all = "camelCase")]
+    AuthChallenge {
+        challenge_hex: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Welcome {
+        user_id: u32,
+        identity_id: String,
+        nick: String,
+        room_id: u16,
+        channels: Vec<ChannelInfo>,
+        users: Vec<UserInfo>,
+        server_history: Vec<ChatMessage>,
+        channel_history: Vec<ChatMessage>,
+        #[serde(default)]
+        server_name: String,
+        #[serde(default)]
+        server_info: String,
+        #[serde(default)]
+        max_clients: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    StateUpdated {
+        channels: Vec<ChannelInfo>,
+        users: Vec<UserInfo>,
+    },
+    #[serde(rename_all = "camelCase")]
+    JoinedRoom {
+        room_id: u16,
+        history: Vec<ChatMessage>,
+    },
+    ChatBroadcast(ChatMessage),
+    #[serde(rename_all = "camelCase")]
+    Notice {
+        text: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Kicked {
+        reason: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Error {
+        message: String,
+    },
+}
+
+/// Wstępna walidacja prefixu Data URL (serwer wykonuje dodatkowo pełne dekodowanie i kontrolę wymiarów).
+pub fn split_image_data_url(url: &str) -> Option<(&'static str, &str)> {
+    if url.len() > MAX_IMAGE_DATA_URL_LEN {
+        return None;
+    }
+    const ALLOWED: &[(&str, &str)] = &[
+        ("data:image/png;base64,", "png"),
+        ("data:image/jpeg;base64,", "jpeg"),
+        ("data:image/webp;base64,", "webp"),
+        ("data:image/gif;base64,", "gif"),
+    ];
+    for &(prefix, kind) in ALLOWED {
+        if let Some(payload) = url.strip_prefix(prefix) {
+            if !payload.is_empty()
+                && payload
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+            {
+                return Some((kind, payload));
+            }
+        }
+    }
+    None
+}
+
+pub mod relay;
