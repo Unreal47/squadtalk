@@ -134,6 +134,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -144,28 +146,53 @@ jobs:
           TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
           set -euo pipefail
-          TAG_VER="${TAG_NAME#v}"
-          NOTES_FILE="$(mktemp)"
-          HAS_NOTES=0
-          if [ -f CHANGELOG.md ]; then
-            awk -v ver="$TAG_VER" '
-              /^## \[/ { if (found) exit; if ($0 ~ "^## \\[" ver "\\]") { found=1; next } }
-              found { print }
-            ' CHANGELOG.md > "$NOTES_FILE"
-            if grep -q '[^[:space:]]' "$NOTES_FILE"; then
-              HAS_NOTES=1
-            fi
+          TARGET="$TAG_NAME"
+          if ! git rev-parse --verify "${TARGET}^{commit}" >/dev/null 2>&1; then
+            TARGET="HEAD"
           fi
 
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            if [ "$HAS_NOTES" -eq 1 ]; then
-              gh release edit "$TAG_NAME" --notes-file "$NOTES_FILE"
+          PREV_TAG="$(git describe --tags --abbrev=0 "${TARGET}^" 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="${PREV_TAG}..${TARGET}"
+          else
+            RANGE="${TARGET}"
+          fi
+
+          COMMITS="$(git log "$RANGE" --no-merges --pretty=format:'%s' | grep -viE '^release:[[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+[[:space:]]*$' || true)"
+
+          FEATS="$(printf '%s\n' "$COMMITS" | grep -iE '^feat(\([^)]*\))?:' | sed -E 's/^[Ff][Ee][Aa][Tt](\([^)]*\))?:[[:space:]]*/- /' || true)"
+          FIXES="$(printf '%s\n' "$COMMITS" | grep -iE '^fix(\([^)]*\))?:' | sed -E 's/^[Ff][Ii][Xx](\([^)]*\))?:[[:space:]]*/- /' || true)"
+          OTHER="$(printf '%s\n' "$COMMITS" | grep -viE '^(feat|fix)(\([^)]*\))?:' | sed -E 's/^[A-Za-z]+(\([^)]*\))?:[[:space:]]*/- /' | sed '/^$/d' | sed -E 's/^([^-])/- \1/' || true)"
+
+          NOTES_FILE="$(mktemp)"
+          {
+            if [ -n "$FEATS" ]; then
+              echo "### Added"
+              echo "$FEATS"
+              echo
             fi
+            if [ -n "$FIXES" ]; then
+              echo "### Fixed"
+              echo "$FIXES"
+              echo
+            fi
+            if [ -n "$OTHER" ]; then
+              echo "### Changed"
+              echo "$OTHER"
+              echo
+            fi
+            if [ -z "$FEATS" ] && [ -z "$FIXES" ] && [ -z "$OTHER" ]; then
+              echo "- Maintenance release."
+              echo
+            fi
+            if [ -n "$PREV_TAG" ]; then
+              echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${PREV_TAG}...${TAG_NAME}"
+            fi
+          } > "$NOTES_FILE"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --notes-file "$NOTES_FILE"
             gh release upload "$TAG_NAME" artifacts/* --clobber
           else
-            if [ "$HAS_NOTES" -eq 1 ]; then
-              gh release create "$TAG_NAME" artifacts/* --title "$TAG_NAME" --notes-file "$NOTES_FILE"
-            else
-              gh release create "$TAG_NAME" artifacts/* --title "$TAG_NAME" --generate-notes
-            fi
+            gh release create "$TAG_NAME" artifacts/* --title "$TAG_NAME" --notes-file "$NOTES_FILE"
           fi
