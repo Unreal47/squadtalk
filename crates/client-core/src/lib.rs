@@ -19,7 +19,7 @@ use protocol::{
 use tokio::sync::mpsc;
 
 const PEER_TIMEOUT: Duration = Duration::from_secs(30);
-const DEFAULT_BITRATE_BPS: i32 = 64_000;
+pub(crate) const DEFAULT_BITRATE_BPS: i32 = 64_000;
 const PEER_SPEAKING_THRESHOLD: f32 = 0.012;
 const VAD_HOLD_FRAMES: u8 = 15; // 300 ms podtrzymania po zakończeniu słowa
 const PTT_HOLD_FRAMES: u8 = 10; // 200 ms ogona po puszczeniu klawisza PTT
@@ -541,7 +541,7 @@ fn pick_output_device(host: &cpal::Host, preferred: Option<&str>) -> Result<cpal
         .context("Default audio output not found")
 }
 
-fn open_input_stream(
+pub(crate) fn open_input_stream(
     preferred: Option<&str>,
 ) -> Result<(Stream, rtrb::Consumer<f32>, String, u32)> {
     let host = cpal::default_host();
@@ -626,7 +626,7 @@ fn open_input_stream(
     Ok((stream, mic_rx, dev_name, in_rate))
 }
 
-fn open_output_stream(
+pub(crate) fn open_output_stream(
     preferred: Option<&str>,
 ) -> Result<(Stream, rtrb::Producer<f32>, StreamResampler, String, u32)> {
     let host = cpal::default_host();
@@ -915,8 +915,9 @@ pub async fn run_voice_session(
     let mut mixer = FrameMixer::new();
     let mut speech_guard = SpeechGuard::new(SpeechGuardConfig::default());
     let mut sfx_queue: VecDeque<f32> = VecDeque::new();
-    let mut sb_stream: Option<WavStream> = None;
-    let mut sb_queue: VecDeque<f32> = VecDeque::new();
+    let mut sb_stream: Option<SoundboardStream> = None;
+    let mut sb_tx_queue: VecDeque<f32> = VecDeque::new();
+    let mut sb_mon_queue: VecDeque<f32> = VecDeque::new();
     let mut sb_monitor = false;
     let mut loopback_queue: VecDeque<f32> = VecDeque::new();
     let mut mic_test_enabled = false;
@@ -951,13 +952,15 @@ pub async fn run_voice_session(
                 };
                 match cmd {
                     ClientCommand::PlaySoundboard { path, gain, monitor } => {
-                        sb_queue.clear();
+                        sb_tx_queue.clear();
+                        sb_mon_queue.clear();
                         sb_monitor = monitor;
-                        sb_stream = WavStream::open(&path, gain, monitor);
+                        sb_stream = SoundboardStream::open(&path, gain, SAMPLE_RATE);
                     }
                     ClientCommand::StopSoundboard => {
                         sb_stream = None;
-                        sb_queue.clear();
+                        sb_tx_queue.clear();
+                        sb_mon_queue.clear();
                         sb_monitor = false;
                     }
                     ClientCommand::Disconnect => {
@@ -1196,7 +1199,7 @@ pub async fn run_voice_session(
 
                 while mic_rx.slots() >= FRAME_SAMPLES {
                     for s in &mut pcm_in {
-                        *s = (mic_rx.pop().unwrap_or(0.0) * audio.mic_gain).clamp(-1.0, 1.0);
+                        *s = mic_rx.pop().unwrap_or(0.0).clamp(-1.0, 1.0);
                     }
                     if muted || deafened {
                         latest_mic_level = 0.0;
@@ -1208,14 +1211,22 @@ pub async fn run_voice_session(
                         ns.process_frame(&mut pcm_in);
                     }
 
-                    latest_mic_level = rms_level(&pcm_in);
-                    if audio.noise_suppression {
-                     ns.process_frame(&mut pcm_in);
-                                        let _is_speech = speech_guard.process_frame(&mut pcm_in);
-                    }
                     if audio.auto_leveling {
                         auto_leveler.process_frame(&mut pcm_in, audio.vad_threshold);
                     }
+
+                    let effective_gain = if audio.mic_gain > 1.0 {
+                        // Krzywa kwadratowa: 150% -> 2.25x (+7 dB), 200% -> 4.0x (+12 dB)
+                        audio.mic_gain * audio.mic_gain
+                    } else {
+                        audio.mic_gain
+                    };
+                    for s in &mut pcm_in {
+                        // Miekki limiter tanh() chroni przed przesterem przy duzym booscie
+                        *s = (*s * effective_gain).tanh();
+                    }
+
+                    latest_mic_level = rms_level(&pcm_in);
                     if mic_test_enabled {
                         if !deafened && loopback_queue.len() < SAMPLE_RATE as usize {
                             loopback_queue.extend(pcm_in.iter().copied());
@@ -1229,6 +1240,24 @@ pub async fn run_voice_session(
                         }
                     } else if audio.vad_threshold <= 0.0001 || latest_mic_level >= audio.vad_threshold {
                         tx_hold_frames = VAD_HOLD_FRAMES;
+                    }
+
+                    if let Some(st) = sb_stream.as_mut() {
+                        let added = st.fill_queues(&mut sb_tx_queue, &mut sb_mon_queue, sb_monitor, FRAME_SAMPLES * 4);
+                        if added == 0 && sb_tx_queue.is_empty() {
+                            sb_stream = None;
+                        }
+                    }
+
+                    let mut sb_has_tx = false;
+                    for s in &mut pcm_in {
+                        if let Some(sb_s) = sb_tx_queue.pop_front() {
+                            *s = (*s + sb_s).tanh();
+                            sb_has_tx = true;
+                        }
+                    }
+                    if sb_has_tx {
+                        tx_hold_frames = tx_hold_frames.max(2);
                     }
 
                     if tx_hold_frames > 0 {
@@ -1290,10 +1319,7 @@ pub async fn run_voice_session(
 
                 let sfx_target = if audio.sfx_enabled { audio.sfx_volume } else { 0.0 };
                 let sfx_step = (sfx_target - sfx_gain_current) / FRAME_SAMPLES.max(1) as f32;
-                if let Some(st) = sb_stream.as_mut() {
-                    st.fill_queue(&mut sb_queue, SAMPLE_RATE as usize);
-                    if st.remaining_frames == 0 && sb_queue.is_empty() { sb_stream = None; }
-                }
+
                 for s in &mut mixed {
                     sfx_gain_current += sfx_step;
                                         let sfx_s = sfx_queue.pop_front().unwrap_or(0.0);
@@ -1302,9 +1328,8 @@ pub async fn run_voice_session(
                     } else {
                         0.0
                     };
-                    let sb_s = sb_queue.pop_front().unwrap_or(0.0);
-                    let mon_s = if sb_monitor && !deafened { sb_s } else { 0.0 };
-                    *s = (*s + sfx_s * sfx_gain_current + lb_s + sb_s + mon_s).tanh();
+                    let mon_s = if sb_monitor && !deafened { sb_mon_queue.pop_front().unwrap_or(0.0) } else { let _ = sb_mon_queue.pop_front(); 0.0 };
+                    *s = (*s + sfx_s * sfx_gain_current + lb_s + mon_s).tanh();
                 }
 
                 for &sample in &mixed {
@@ -1347,4 +1372,147 @@ pub async fn run_voice_session(
         reason: disconnect_reason,
     });
     Ok(())
+}
+
+struct SoundboardStream {
+    rx: std::sync::mpsc::Receiver<f32>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    gain: f32,
+    done: bool,
+}
+
+impl Drop for SoundboardStream {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl SoundboardStream {
+    fn open(path: &str, gain: f32, target_sr: u32) -> Option<Self> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{mpsc, Arc};
+
+        let path_owned = path.to_string();
+        let (tx, rx) = mpsc::sync_channel::<f32>(target_sr as usize);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = stop.clone();
+
+        std::thread::spawn(move || {
+            use std::fs::File;
+            use symphonia::core::audio::SampleBuffer;
+            use symphonia::core::codecs::DecoderOptions;
+            use symphonia::core::formats::FormatOptions;
+            use symphonia::core::io::MediaSourceStream;
+            use symphonia::core::meta::MetadataOptions;
+            use symphonia::core::probe::Hint;
+
+            let Ok(file) = File::open(&path_owned) else { return; };
+            let mss = MediaSourceStream::new(Box::new(file), Default::default());
+            let mut hint = Hint::new();
+            if let Some(ext) = std::path::Path::new(&path_owned).extension().and_then(|e| e.to_str()) {
+                hint.with_extension(ext);
+            }
+
+            let Ok(probed) = symphonia::default::get_probe()
+                .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+            else { return; };
+            let mut format = probed.format;
+            let Some(track) = format.default_track() else { return; };
+            let track_id = track.id;
+            let src_sr = track.codec_params.sample_rate.unwrap_or(target_sr);
+            let Ok(mut decoder) = symphonia::default::get_codecs()
+                .make(&track.codec_params, &DecoderOptions::default())
+            else { return; };
+
+            let mut sample_buf: Option<SampleBuffer<f32>> = None;
+            let ratio = if src_sr > 0 { src_sr as f64 / target_sr as f64 } else { 1.0 };
+            let mut frac_pos = 0.0f64;
+            let mut prev_s = 0.0f32;
+            let mut has_prev = false;
+
+            while !stop_thread.load(Ordering::Relaxed) {
+                let packet = match format.next_packet() {
+                    Ok(p) => p,
+                    Err(_) => break,
+                };
+                if packet.track_id() != track_id {
+                    continue;
+                }
+                let decoded = match decoder.decode(&packet) {
+                    Ok(d) => d,
+                    Err(_) => continue,
+                };
+                let spec = *decoded.spec();
+                let ch = spec.channels.count().max(1);
+                let buf = sample_buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
+                if buf.capacity() < decoded.frames() * ch {
+                    *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                }
+                buf.copy_interleaved_ref(decoded);
+
+                let frames = buf.samples().chunks(ch);
+                for frame in frames {
+                    if stop_thread.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let sum: f32 = frame.iter().copied().sum();
+                    let s = sum / ch as f32;
+
+                    if src_sr == target_sr || src_sr == 0 {
+                        if tx.send(s).is_err() {
+                            return;
+                        }
+                    } else {
+                        if !has_prev {
+                            prev_s = s;
+                            has_prev = true;
+                            continue;
+                        }
+                        while frac_pos < 1.0 {
+                            let out = prev_s + (s - prev_s) * frac_pos as f32;
+                            if tx.send(out).is_err() {
+                                return;
+                            }
+                            frac_pos += ratio;
+                        }
+                        frac_pos -= 1.0;
+                        prev_s = s;
+                    }
+                }
+            }
+        });
+
+        Some(Self { rx, stop, gain: gain.clamp(0.0, 2.0), done: false })
+    }
+
+    fn fill_queues(
+        &mut self,
+        tx_q: &mut VecDeque<f32>,
+        mon_q: &mut VecDeque<f32>,
+        monitor: bool,
+        max_add: usize,
+    ) -> usize {
+        if self.done {
+            return 0;
+        }
+        let mut added = 0;
+        while added < max_add {
+            match self.rx.try_recv() {
+                Ok(raw) => {
+                    let s = (raw * self.gain).clamp(-1.0, 1.0);
+                    tx_q.push_back(s);
+                    if monitor {
+                        mon_q.push_back(s);
+                    }
+                    added += 1;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.done = true;
+                    break;
+                }
+            }
+        }
+        added
+    }
 }

@@ -81,7 +81,7 @@
                     </svg>
                     <span>P2P</span>
                 </button>
-                <button id="soundboard-btn" class="toggle-btn" type="button" data-i18n-title="sb.btnTitle" title="Soundboard (lokalne pliki WAV)">
+                <button id="soundboard-btn" class="toggle-btn" type="button" data-i18n-title="sb.btnTitle" title="Soundboard (lokalne pliki audio)">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M9 18V5l12-2v13"></path>
                         <circle cx="6" cy="18" r="3"></circle>
@@ -173,7 +173,7 @@
 
     <div id="ctx-menu" class="ctx-menu hidden" role="menu"></div>
 
-    <!-- Modal: Soundboard (lokalne WAV, bez limitu długości) -->
+    <!-- Modal: Soundboard (lokalne pliki audio, bez limitu długości) -->
     <!-- Modal: P2P (E2EE) -->
     <div id="p2p-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <div class="modal-box modal-wide">
@@ -213,7 +213,7 @@
     <div id="soundboard-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <div class="modal-box modal-wide">
             <div class="modal-head">
-                <span data-i18n="sb.title">Soundboard (WAV)</span>
+                <span data-i18n="sb.title">Soundboard</span>
                 <button type="button" class="link-btn modal-close" id="sb-close-btn">×</button>
             </div>
             <div class="modal-body" style="max-height: 75vh; overflow-y: auto; display:flex; flex-direction:column; gap:12px;">
@@ -231,8 +231,8 @@
                 </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
                     <input id="sb-name-input" type="text" data-i18n-placeholder="sb.namePh" placeholder="Nazwa (np. Fanfary)" style="flex:1; min-width:120px;" />
-                    <input id="sb-path-input" type="text" data-i18n-placeholder="sb.pathPh" placeholder="Pełna ścieżka do .wav (np. C:\audio\klip.wav)" style="flex:2; min-width:200px;" />
-                    <button id="sb-pick-btn" type="button" class="btn btn-subtle" data-i18n="sb.pickBtn" style="white-space:nowrap;">Wybierz .wav</button>
+                    <input id="sb-path-input" type="text" data-i18n-placeholder="sb.pathPh" placeholder="Pełna ścieżka do pliku audio" style="flex:2; min-width:200px;" />
+                    <button id="sb-pick-btn" type="button" class="btn btn-subtle" data-i18n="sb.pickBtn" style="white-space:nowrap;">Wybierz plik</button>
                     <button id="sb-add-btn" type="button" class="btn btn-accent" data-i18n="sb.add">Dodaj</button>
                 </div>
                 <div id="sb-list" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px;"></div>

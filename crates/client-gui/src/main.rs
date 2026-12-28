@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod updater;
-const DEFAULT_RELAY_ADDR: &str = "185.242.135.73:4433";
+const DEFAULT_RELAY_ADDR: &str = "185.242.135.73:8799";
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -315,6 +315,8 @@ struct ChatSyncDto {
 }
 
 struct AppState {
+    p2p_session: Arc<Mutex<Option<client_core::p2p::P2pSessionHandle>>>,
+    local_mic_test: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
     next_id: Mutex<u64>,
     next_log_seq: Arc<Mutex<u64>>,
     session: Arc<Mutex<Option<SessionSlot>>>,
@@ -733,9 +735,169 @@ fn disconnect(state: State<'_, AppState>) -> Result<(), String> {
     send_cmd(&state, ClientCommand::Disconnect)
 }
 
+fn spawn_local_mic_loopback(stop: Arc<std::sync::atomic::AtomicBool>) {
+    std::thread::spawn(move || {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        use cpal::SampleFormat;
+        use std::collections::VecDeque;
+        use std::sync::atomic::Ordering;
+
+        let host = cpal::default_host();
+        let (Some(in_dev), Some(out_dev)) = (host.default_input_device(), host.default_output_device()) else {
+            eprintln!("[MIC-TEST] Brak domyslnego mikrofonu lub glosnikow");
+            return;
+        };
+
+        let in_cfg = match in_dev.default_input_config() {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("[MIC-TEST] default_input_config err: {e}");
+                return;
+            }
+        };
+        let out_cfg = match out_dev.default_output_config() {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("[MIC-TEST] default_output_config err: {e}");
+                return;
+            }
+        };
+
+        eprintln!(
+            "[MIC-TEST] Start: IN={:?} {}Hz {}ch {:?} | OUT={:?} {}Hz {}ch {:?}",
+            in_dev.name().unwrap_or_default(),
+            in_cfg.sample_rate().0,
+            in_cfg.channels(),
+            in_cfg.sample_format(),
+            out_dev.name().unwrap_or_default(),
+            out_cfg.sample_rate().0,
+            out_cfg.channels(),
+            out_cfg.sample_format()
+        );
+
+        let q: Arc<Mutex<VecDeque<f32>>> = Arc::new(Mutex::new(VecDeque::with_capacity(48000)));
+        let in_ch = in_cfg.channels() as usize;
+        let out_ch = out_cfg.channels() as usize;
+        let in_fmt = in_cfg.sample_format();
+        let out_fmt = out_cfg.sample_format();
+
+        let q_in = q.clone();
+        let in_stream = match in_fmt {
+            SampleFormat::F32 => in_dev.build_input_stream(
+                &in_cfg.into(),
+                move |data: &[f32], _| {
+                    if let Ok(mut buf) = q_in.lock() {
+                        if buf.len() > 24000 { let n = buf.len() - 4800; buf.drain(..n); }
+                        for frame in data.chunks(in_ch.max(1)) { buf.push_back(frame[0]); }
+                    }
+                },
+                |err| eprintln!("[MIC-TEST] in err: {err}"),
+                None,
+            ),
+            SampleFormat::I16 => in_dev.build_input_stream(
+                &in_cfg.into(),
+                move |data: &[i16], _| {
+                    if let Ok(mut buf) = q_in.lock() {
+                        if buf.len() > 24000 { let n = buf.len() - 4800; buf.drain(..n); }
+                        for frame in data.chunks(in_ch.max(1)) { buf.push_back(frame[0] as f32 / 32768.0); }
+                    }
+                },
+                |err| eprintln!("[MIC-TEST] in err: {err}"),
+                None,
+            ),
+            other => {
+                eprintln!("[MIC-TEST] Nieobslugiwany format IN: {other:?}");
+                return;
+            }
+        };
+
+        let q_out = q.clone();
+        let out_stream = match out_fmt {
+            SampleFormat::F32 => out_dev.build_output_stream(
+                &out_cfg.into(),
+                move |data: &mut [f32], _| {
+                    if let Ok(mut buf) = q_out.lock() {
+                        for frame in data.chunks_mut(out_ch.max(1)) {
+                            let s = buf.pop_front().unwrap_or(0.0);
+                            for ch in frame.iter_mut() { *ch = s; }
+                        }
+                    }
+                },
+                |err| eprintln!("[MIC-TEST] out err: {err}"),
+                None,
+            ),
+            SampleFormat::I16 => out_dev.build_output_stream(
+                &out_cfg.into(),
+                move |data: &mut [i16], _| {
+                    if let Ok(mut buf) = q_out.lock() {
+                        for frame in data.chunks_mut(out_ch.max(1)) {
+                            let s = (buf.pop_front().unwrap_or(0.0).clamp(-1.0, 1.0) * 32767.0) as i16;
+                            for ch in frame.iter_mut() { *ch = s; }
+                        }
+                    }
+                },
+                |err| eprintln!("[MIC-TEST] out err: {err}"),
+                None,
+            ),
+            other => {
+                eprintln!("[MIC-TEST] Nieobslugiwany format OUT: {other:?}");
+                return;
+            }
+        };
+
+        let ins = match in_stream {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("[MIC-TEST] build_input_stream err: {e}");
+                return;
+            }
+        };
+        let outs = match out_stream {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("[MIC-TEST] build_output_stream err: {e}");
+                return;
+            }
+        };
+
+        if let Err(e) = ins.play() {
+            eprintln!("[MIC-TEST] ins.play err: {e}");
+            return;
+        }
+        if let Err(e) = outs.play() {
+            eprintln!("[MIC-TEST] outs.play err: {e}");
+            return;
+        }
+
+        eprintln!("[MIC-TEST] Loopback aktywny");
+        while !stop.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        eprintln!("[MIC-TEST] Loopback zatrzymany");
+    });
+}
+
 #[tauri::command]
 fn set_mic_test(enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::SetMicTest(enabled))
+    let is_connected = state.snapshot.lock().map(|s| s.connected).unwrap_or(false);
+    eprintln!("[MIC-TEST] invoke set_mic_test(enabled={enabled}, connected={is_connected})");
+    if is_connected && send_cmd(&state, ClientCommand::SetMicTest(enabled)).is_ok() {
+        eprintln!("[MIC-TEST] wyslano do aktywnej sesji client-core");
+        return Ok(());
+    }
+    eprintln!("[MIC-TEST] tryb offline -> uruchamiam/zatrzymuje lokalny loopback");
+    // Tryb offline: uruchom / zatrzymaj lokalny loopback cpal
+    if let Ok(mut slot) = state.local_mic_test.lock() {
+        if let Some(old_stop) = slot.take() {
+            old_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if enabled {
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            spawn_local_mic_loopback(stop.clone());
+            *slot = Some(stop);
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -881,53 +1043,194 @@ fn decode_p2p_invite(code: String) -> Result<protocol::p2p::P2pInvite, String> {
         .ok_or_else(|| "Invalid P2P Invite Code".to_string())
 }
 
-#[tauri::command]
-fn relay_register_room(relay_addr: String, room_name: String, has_password: bool) -> Result<String, String> {
-    use protocol::relay::{encode_relay_msg, RelayMsg};
-    let addr = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
-    let chars: Vec<char> = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".chars().collect();
-    let seed = std::collections::hash_map::RandomState::new();
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = seed.build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
-    let v = h.finish();
-    let mut code = String::with_capacity(9);
-    for i in 0..8 {
-        if i == 4 { code.push('-'); }
-        let idx = ((v >> (i * 5)) as usize) % chars.len();
-        code.push(chars[idx]);
-    }
-    let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    sock.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
-    let pkt = encode_relay_msg(&RelayMsg::Register {
-        room_code: code.clone(),
-        room_name: if room_name.trim().is_empty() { "SquadTalk P2P".into() } else { room_name.trim().into() },
-        has_password,
-    });
-    sock.send_to(&pkt, addr).map_err(|e| e.to_string())?;
-    Ok(code)
-}
-
-#[tauri::command]
-fn relay_join_room(relay_addr: String, room_code: String) -> Result<String, String> {
-    use protocol::relay::{decode_relay_msg, encode_relay_msg, normalize_code, RelayMsg};
-    let addr = relay_addr.trim();
-    let code = normalize_code(&room_code);
-    if addr.is_empty() || code.is_empty() { return Err("Missing relay address or room code".into()); }
-    let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    sock.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok();
-    sock.send_to(&encode_relay_msg(&RelayMsg::Join { room_code: code.clone() }), addr).map_err(|e| e.to_string())?;
-    let mut buf = [0u8; 4096];
-    match sock.recv_from(&mut buf) {
-        Ok((n, _)) => match decode_relay_msg(&buf[..n]) {
-            Some(RelayMsg::PeerCandidate { peer_addr, room_name, has_password, .. }) => {
-                Ok(format!("{room_name}|{peer_addr}|{has_password}"))
-            }
-            Some(RelayMsg::Error(e)) => Err(e),
-            _ => Ok(format!("{code}|relay|{addr}")),
-        },
-        Err(_) => Ok(format!("{code}|relay|{addr}")),
-    }
+#[derive(serde::Serialize)]
+struct P2pStatusDto {
+    active: bool,
+    room_code: String,
+    transport: String,
+    peer_addr: Option<String>,
+    sas_code: Option<String>,
+    peer_nick: Option<String>,
+}
+
+fn gen_p2p_room_code() -> String {
+    let chars: Vec<char> = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".chars().collect();
+    let seed = std::collections::hash_map::RandomState::new();
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = seed.build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    );
+    let v = h.finish();
+    let mut code = String::with_capacity(9);
+    for i in 0..8 {
+        if i == 4 { code.push('-'); }
+        let idx = ((v >> (i * 5)) as usize) % chars.len();
+        code.push(chars[idx]);
+    }
+    code
+}
+
+#[tauri::command]
+async fn p2p_start_host(
+    state: tauri::State<'_, AppState>,
+    relay_addr: String,
+    room_name: String,
+    has_password: bool,
+    nick: Option<String>,
+) -> Result<String, String> {
+    let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let relay_sa: std::net::SocketAddr = addr_s.parse().map_err(|_| format!("Invalid relay address: {addr_s}"))?;
+    let code = gen_p2p_room_code();
+    let rname = if room_name.trim().is_empty() { "SquadTalk P2P".to_string() } else { room_name.trim().to_string() };
+
+    let session = client_core::p2p::P2pSession::bind(relay_sa, code.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+    let handle = client_core::p2p::spawn_p2p_session(session, true, rname, has_password, nick.unwrap_or_default());
+
+    if let Ok(mut g) = state.p2p_session.lock() {
+        if let Some(old) = g.take() { old.stop(); }
+        *g = Some(handle);
+    }
+    Ok(code)
+}
+
+#[tauri::command]
+async fn p2p_join_room(
+    state: tauri::State<'_, AppState>,
+    relay_addr: String,
+    room_code: String,
+    nick: Option<String>,
+) -> Result<String, String> {
+    let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let relay_sa: std::net::SocketAddr = addr_s.parse().map_err(|_| format!("Invalid relay address: {addr_s}"))?;
+    let code = protocol::relay::normalize_code(&room_code);
+    if code.is_empty() {
+        return Err("Invalid or missing room code (expected XXXX-XXXX)".into());
+    }
+
+    let session = client_core::p2p::P2pSession::bind(relay_sa, code.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+    let handle = client_core::p2p::spawn_p2p_session(session, false, String::new(), false, nick.unwrap_or_default());
+
+    if let Ok(mut g) = state.p2p_session.lock() {
+        if let Some(old) = g.take() { old.stop(); }
+        *g = Some(handle);
+    }
+    Ok(code)
+}
+
+#[tauri::command]
+fn p2p_status(state: tauri::State<'_, AppState>) -> P2pStatusDto {
+    if let Ok(g) = state.p2p_session.lock() {
+        if let Some(h) = g.as_ref() {
+            let st = h.snapshot();
+            let tr = match st.transport {
+                client_core::p2p::PeerTransport::Direct => "direct",
+                client_core::p2p::PeerTransport::Relay => "relay",
+                client_core::p2p::PeerTransport::Punching => "punching",
+            };
+            return P2pStatusDto {
+                active: true,
+                room_code: st.room_code,
+                transport: tr.to_string(),
+                peer_addr: st.peer_addr.map(|a| a.to_string()),
+                sas_code: st.sas_code,
+                peer_nick: st.peer_nick,
+            };
+        }
+    }
+    P2pStatusDto {
+        active: false,
+        room_code: String::new(),
+        transport: "idle".to_string(),
+        peer_addr: None,
+        sas_code: None,
+        peer_nick: None,
+    }
+}
+
+#[tauri::command]
+fn p2p_leave(state: tauri::State<'_, AppState>) {
+    if let Ok(mut g) = state.p2p_session.lock() {
+        if let Some(old) = g.take() { old.stop(); }
+    }
+}
+
+#[tauri::command]
+fn relay_register_room(relay_addr: String, room_name: String, has_password: bool) -> Result<String, String> {
+    use protocol::relay::{decode_relay_msg, encode_relay_msg, RelayMsg};
+
+    let addr = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let chars: Vec<char> = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".chars().collect();
+    let seed = std::collections::hash_map::RandomState::new();
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = seed.build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    );
+    let v = h.finish();
+    let mut code = String::with_capacity(9);
+    for i in 0..8 {
+        if i == 4 { code.push('-'); }
+        let idx = ((v >> (i * 5)) as usize) % chars.len();
+        code.push(chars[idx]);
+    }
+
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    sock.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok();
+    let pkt = encode_relay_msg(&RelayMsg::Register {
+        room_code: code.clone(),
+        room_name: if room_name.trim().is_empty() { "SquadTalk P2P".into() } else { room_name.trim().into() },
+        has_password,
+    });
+    sock.send_to(&pkt, addr).map_err(|e| e.to_string())?;
+
+    let mut buf = [0u8; 4096];
+    match sock.recv_from(&mut buf) {
+        Ok((n, _)) => match decode_relay_msg(&buf[..n]) {
+            Some(RelayMsg::Registered { room_code }) => Ok(room_code),
+            Some(RelayMsg::Error(e)) => Err(e),
+            _ => Err("Unexpected response from relay server".into()),
+        },
+        Err(e) => Err(format!("Relay did not respond ({addr}): {e}")),
+    }
+}
+
+#[tauri::command]
+fn relay_join_room(relay_addr: String, room_code: String) -> Result<String, String> {
+    use protocol::relay::{decode_relay_msg, encode_relay_msg, normalize_code, RelayMsg};
+
+    let addr = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let code = normalize_code(&room_code);
+    if code.is_empty() { return Err("Invalid or missing room code (expected XXXX-XXXX)".into()); }
+
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    sock.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok();
+    sock.send_to(&encode_relay_msg(&RelayMsg::Join { room_code: code.clone() }), addr)
+        .map_err(|e| e.to_string())?;
+
+    let mut buf = [0u8; 4096];
+    match sock.recv_from(&mut buf) {
+        Ok((n, _)) => match decode_relay_msg(&buf[..n]) {
+            Some(RelayMsg::PeerCandidate { peer_addr, room_name, has_password, .. }) => {
+                Ok(format!("{room_name}|{peer_addr}|{has_password}"))
+            }
+            Some(RelayMsg::Error(e)) => Err(e),
+            _ => Err("Unexpected response from relay server".into()),
+        },
+        Err(e) => Err(format!("Relay did not respond ({addr}): {e}")),
+    }
 }
 
 #[tauri::command]
@@ -967,7 +1270,7 @@ fn pick_wav_file() -> Result<Option<String>, String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Pliki WAV (*.wav)|*.wav'; $d.Title = 'Wybierz plik WAV'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }";
+        let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Pliki audio (*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac)|*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac|Wszystkie pliki (*.*)|*.*'; $d.Title = 'Wybierz plik audio'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }";
         let out = std::process::Command::new("powershell")
             .args(["-NoProfile", "-STA", "-Command", script])
             .creation_flags(0x08000000)
@@ -1050,6 +1353,8 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
 
     tauri::Builder::default()
         .manage(AppState {
+            p2p_session: Arc::new(Mutex::new(None)),
+            local_mic_test: Arc::new(Mutex::new(None)),
             next_id: Mutex::new(0),
             next_log_seq: Arc::new(Mutex::new(0)),
             session: Arc::new(Mutex::new(None)),
@@ -1175,6 +1480,10 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             decode_p2p_invite,
             relay_register_room,
             relay_join_room,
+            p2p_start_host,
+            p2p_join_room,
+            p2p_status,
+            p2p_leave,
             open_external_url,
             send_chat
         ])

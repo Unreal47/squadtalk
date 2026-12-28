@@ -193,6 +193,405 @@ impl P2pMesh {
     }
 }
 
+
+// === Trwala sesja P2P (Direct + Hole Punching + Auto-Fallback na Relay STR1) ===
+const PUNCH_MAGIC: &[u8; 4] = b"STPP";
+const PUNCH_ACK_MAGIC: &[u8; 4] = b"STPA";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerTransport {
+    Punching,
+    Direct,
+    Relay,
+}
+
+#[derive(Debug, Clone)]
+pub struct P2pSessionStatus {
+    pub room_code: String,
+    pub transport: PeerTransport,
+    pub peer_addr: Option<SocketAddr>,
+    pub sas_code: Option<String>,
+    pub peer_nick: Option<String>,
+}
+
+pub struct P2pSession {
+    socket: UdpSocket,
+    relay_addr: SocketAddr,
+    room_code: String,
+    peer_addr: Option<SocketAddr>,
+    transport: PeerTransport,
+    punch_started: Option<std::time::Instant>,
+    last_ping: std::time::Instant,
+    rx_buf: [u8; MAX_UDP_PACKET],
+}
+
+impl P2pSession {
+    pub async fn bind(relay_addr: SocketAddr, room_code: String) -> io::Result<Self> {
+        let socket = UdpSocket::bind("0.0.0.0:0").await?;
+        Ok(Self {
+            socket,
+            relay_addr,
+            room_code,
+            peer_addr: None,
+            transport: PeerTransport::Punching,
+            punch_started: None,
+            last_ping: std::time::Instant::now(),
+            rx_buf: [0u8; MAX_UDP_PACKET],
+        })
+    }
+
+    pub fn status(&self) -> P2pSessionStatus {
+        P2pSessionStatus {
+            room_code: self.room_code.clone(),
+            transport: self.transport,
+            peer_addr: self.peer_addr,
+            sas_code: None,
+            peer_nick: None,
+        }
+    }
+
+    pub fn transport(&self) -> PeerTransport {
+        self.transport
+    }
+
+    pub async fn send_keepalive_if_due(&mut self) {
+        if self.last_ping.elapsed() >= Duration::from_secs(20) {
+            let pkt = protocol::relay::encode_relay_msg(&protocol::relay::RelayMsg::Ping);
+            let _ = self.socket.send_to(&pkt, self.relay_addr).await;
+            self.last_ping = std::time::Instant::now();
+        }
+    }
+
+    pub async fn register_room(&self, room_name: &str, has_password: bool) -> io::Result<()> {
+        let pkt = protocol::relay::encode_relay_msg(&protocol::relay::RelayMsg::Register {
+            room_code: self.room_code.clone(),
+            room_name: room_name.to_string(),
+            has_password,
+        });
+        self.socket.send_to(&pkt, self.relay_addr).await?;
+        Ok(())
+    }
+
+    pub async fn join_room(&self) -> io::Result<()> {
+        let pkt = protocol::relay::encode_relay_msg(&protocol::relay::RelayMsg::Join {
+            room_code: self.room_code.clone(),
+        });
+        self.socket.send_to(&pkt, self.relay_addr).await?;
+        Ok(())
+    }
+
+    /// Wysyla probe STPP w strone peera i automatycznie przelacza na Relay po 2.5 s bez STPA.
+    pub async fn tick_punch(&mut self) {
+        let Some(peer_addr) = self.peer_addr else { return; };
+        if self.transport != PeerTransport::Punching { return; }
+        let started = *self.punch_started.get_or_insert_with(std::time::Instant::now);
+        if started.elapsed() >= Duration::from_millis(2500) {
+            self.transport = PeerTransport::Relay;
+            return;
+        }
+        let mut pkt = Vec::with_capacity(4 + self.room_code.len());
+        pkt.extend_from_slice(PUNCH_MAGIC);
+        pkt.extend_from_slice(self.room_code.as_bytes());
+        let _ = self.socket.send_to(&pkt, peer_addr).await;
+    }
+
+    /// Wysyla zaszyfrowana ramke bezposrednio (Direct) albo owinieta w STR1 Data (Relay/Punching).
+    pub async fn send_payload(&self, payload: &[u8]) -> io::Result<()> {
+        match (self.transport, self.peer_addr) {
+            (PeerTransport::Direct, Some(addr)) => {
+                self.socket.send_to(payload, addr).await?;
+            }
+            _ => {
+                let wrapped = protocol::relay::encode_relay_msg(&protocol::relay::RelayMsg::Data {
+                    room_code: self.room_code.clone(),
+                    payload: payload.to_vec(),
+                });
+                self.socket.send_to(&wrapped, self.relay_addr).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Odbiera pojedynczy pakiet, obslugujac STR1 (relay), STPP/STPA (hole punching) i dane E2EE.
+    pub async fn recv_event(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let (len, from) = self.socket.recv_from(&mut self.rx_buf).await?;
+        let data = &self.rx_buf[..len];
+
+        if data.starts_with(PUNCH_MAGIC) {
+            if from != self.relay_addr {
+                self.peer_addr = Some(from);
+                self.transport = PeerTransport::Direct;
+                let mut ack = Vec::with_capacity(4 + self.room_code.len());
+                ack.extend_from_slice(PUNCH_ACK_MAGIC);
+                ack.extend_from_slice(self.room_code.as_bytes());
+                let _ = self.socket.send_to(&ack, from).await;
+            }
+            return Ok(None);
+        }
+
+        if data.starts_with(PUNCH_ACK_MAGIC) {
+            if from != self.relay_addr {
+                self.peer_addr = Some(from);
+                self.transport = PeerTransport::Direct;
+            }
+            return Ok(None);
+        }
+
+        if data.starts_with(protocol::relay::RELAY_MAGIC) {
+            if let Some(msg) = protocol::relay::decode_relay_msg(data) {
+                match msg {
+                    protocol::relay::RelayMsg::PeerCandidate { peer_addr, .. } => {
+                        self.peer_addr = Some(peer_addr);
+                        self.transport = PeerTransport::Punching;
+                        self.punch_started = Some(std::time::Instant::now());
+                    }
+                    protocol::relay::RelayMsg::Data { payload, .. } => {
+                        return Ok(Some(payload));
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(None);
+        }
+
+        Ok(Some(data.to_vec()))
+    }
+}
+
+
+#[derive(Debug, Clone)]
+pub enum P2pCmd {
+    Stop,
+}
+
+#[derive(Clone)]
+pub struct P2pSessionHandle {
+    pub cmd_tx: tokio::sync::mpsc::UnboundedSender<P2pCmd>,
+    pub status: std::sync::Arc<std::sync::Mutex<P2pSessionStatus>>,
+}
+
+impl P2pSessionHandle {
+    pub fn snapshot(&self) -> P2pSessionStatus {
+        self.status.lock().map(|g| g.clone()).unwrap_or_else(|_| P2pSessionStatus {
+            room_code: String::new(),
+            transport: PeerTransport::Punching,
+            peer_addr: None,
+            sas_code: None,
+            peer_nick: None,
+        })
+    }
+
+    pub fn stop(&self) {
+        let _ = self.cmd_tx.send(P2pCmd::Stop);
+    }
+}
+
+pub fn spawn_p2p_session(
+    mut session: P2pSession,
+    is_host: bool,
+    room_name: String,
+    has_password: bool,
+    local_nick: String,
+) -> P2pSessionHandle {
+    use cpal::traits::StreamTrait;
+    use dsp_audio::{OpusDecoder, OpusEncoder};
+    use net::e2ee::{E2eeKeypair, E2eeSession};
+
+    const KEY_MAGIC: &[u8; 4] = b"STEK";
+    const ENC_MAGIC: &[u8; 4] = b"STAE";
+    const NICK_MAGIC: &[u8; 4] = b"STNK";
+
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<P2pCmd>();
+    let status = std::sync::Arc::new(std::sync::Mutex::new(session.status()));
+    let status_bg = status.clone();
+
+    std::thread::spawn(move || {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+
+        rt.block_on(async move {
+            if is_host {
+                let _ = session.register_room(&room_name, has_password).await;
+            } else {
+                let _ = session.join_room().await;
+            }
+
+            let local_sender_id: u32 = if is_host { 1 } else { 2 };
+            let peer_sender_id: u32 = if is_host { 2 } else { 1 };
+
+            let mut local_kp = Some(E2eeKeypair::generate());
+            let local_pub = local_kp.as_ref().unwrap().public_bytes();
+            let mut key_pkt = [0u8; 36];
+            key_pkt[..4].copy_from_slice(KEY_MAGIC);
+            key_pkt[4..36].copy_from_slice(&local_pub);
+
+            let mut e2ee: Option<E2eeSession> = None;
+            let mut local_sas: Option<String> = None;
+            let mut peer_nick: Option<String> = None;
+            let clean_nick = local_nick.trim();
+            let nick_bytes = clean_nick.as_bytes();
+            let nick_len = nick_bytes.len().min(32);
+            let mut nick_pkt = Vec::with_capacity(4 + nick_len);
+            nick_pkt.extend_from_slice(NICK_MAGIC);
+            nick_pkt.extend_from_slice(&nick_bytes[..nick_len]);
+            let mut seq: u32 = 0;
+
+            let in_audio = crate::open_input_stream(None).ok();
+            let out_audio = crate::open_output_stream(None).ok();
+
+            let (in_stream, mut mic_rx) = match in_audio {
+                Some((s, rx, _, _)) => {
+                    let _ = s.play();
+                    (Some(s), Some(rx))
+                }
+                None => (None, None),
+            };
+            let (out_stream, mut spk_tx, mut out_resampler) = match out_audio {
+                Some((s, tx, rs, _, _)) => {
+                    let _ = s.play();
+                    (Some(s), Some(tx), Some(rs))
+                }
+                None => (None, None, None),
+            };
+
+            let mut encoder = OpusEncoder::new(crate::DEFAULT_BITRATE_BPS).ok();
+            let mut decoder = OpusDecoder::new().ok();
+            let mut pcm_in = [0.0f32; 960];
+            let mut pcm_out = [0.0f32; 960];
+            let mut opus_buf = [0u8; MAX_UDP_PACKET];
+
+            let mut audio_tick = tokio::time::interval(Duration::from_millis(20));
+            let mut punch_tick = tokio::time::interval(Duration::from_millis(250));
+
+            loop {
+                tokio::select! {
+                    _ = audio_tick.tick() => {
+                        if let (Some(rx), Some(enc)) = (mic_rx.as_mut(), encoder.as_mut()) {
+                            if rx.slots() >= 960 {
+                                for s in pcm_in.iter_mut() {
+                                    *s = rx.pop().unwrap_or(0.0);
+                                }
+                                if let Ok(len) = enc.encode(&pcm_in, &mut opus_buf) {
+                                    if let Some(sec) = e2ee.as_ref() {
+                                        seq = seq.wrapping_add(1);
+                                        if let Ok(ct) = sec.encrypt_frame(local_sender_id, seq as u64, &opus_buf[..len]) {
+                                            let mut pkt = Vec::with_capacity(8 + ct.len());
+                                            pkt.extend_from_slice(ENC_MAGIC);
+                                            pkt.extend_from_slice(&seq.to_le_bytes());
+                                            pkt.extend_from_slice(&ct);
+                                            let _ = session.send_payload(&pkt).await;
+                                        }
+                                    } else {
+                                        let _ = session.send_payload(&opus_buf[..len]).await;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ = punch_tick.tick() => {
+                        session.tick_punch().await;
+                        session.send_keepalive_if_due().await;
+                        if e2ee.is_none() {
+                            if let Err(e) = session.send_payload(&key_pkt).await {
+                                eprintln!("[P2P] TX STEK err: {e}");
+                            }
+                        }
+                        if peer_nick.is_none() && nick_pkt.len() > 4 {
+                            if let Err(e) = session.send_payload(&nick_pkt).await {
+                                eprintln!("[P2P] TX STNK err: {e}");
+                            }
+                        }
+                        if let Ok(mut g) = status_bg.lock() {
+                            let mut st = session.status();
+                            st.sas_code = local_sas.clone();
+                            st.peer_nick = peer_nick.clone();
+                            *g = st;
+                        }
+                    }
+                    cmd = cmd_rx.recv() => {
+                        match cmd {
+                            Some(P2pCmd::Stop) | None => break,
+                        }
+                    }
+                    res = session.recv_event() => {
+                        if let Ok(Some(payload)) = res {
+                            if payload.len() > 4 && &payload[..4] == NICK_MAGIC {
+                                if let Ok(s) = std::str::from_utf8(&payload[4..]) {
+                                    let trimmed = s.trim();
+                                    if !trimmed.is_empty() {
+                                        let is_new = peer_nick.is_none();
+                                        peer_nick = Some(trimmed.chars().take(32).collect());
+                                        if is_new {
+                                            eprintln!("[P2P] RX STNK: {trimmed}");
+                                            let _ = session.send_payload(&key_pkt).await;
+                                            if nick_pkt.len() > 4 { let _ = session.send_payload(&nick_pkt).await; }
+                                        }
+                                    }
+                                }
+                            } else if payload.len() == 36 && &payload[..4] == KEY_MAGIC {
+                                let mut peer_pub = [0u8; 32];
+                                peer_pub.copy_from_slice(&payload[4..36]);
+                                if e2ee.is_none() {
+                                    if let Some(kp) = local_kp.take() {
+                                        let sec = kp.into_session(peer_pub);
+                                        let sc = sec.safety_code().to_string();
+                                        eprintln!("[P2P] RX STEK -> SAS={sc}");
+                                        local_sas = Some(sc);
+                                        e2ee = Some(sec);
+                                    }
+                                }
+                                let _ = session.send_payload(&key_pkt).await;
+                                if nick_pkt.len() > 4 { let _ = session.send_payload(&nick_pkt).await; }
+                            } else if payload.len() > 8 && &payload[..4] == ENC_MAGIC {
+                                let rx_seq = u32::from_le_bytes([
+                                    payload[4], payload[5], payload[6], payload[7]
+                                ]);
+                                if let (Some(sec), Some(dec), Some(tx), Some(rs)) =
+                                    (e2ee.as_ref(), decoder.as_mut(), spk_tx.as_mut(), out_resampler.as_mut())
+                                {
+                                    if let Ok(pt) = sec.decrypt_frame(peer_sender_id, rx_seq as u64, &payload[8..]) {
+                                        if let Ok(n) = dec.decode(&pt, &mut pcm_out, false) {
+                                            for &sample in &pcm_out[..n] {
+                                                rs.push(sample, |out_s| {
+                                                    let _ = tx.push(out_s);
+                                                });
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if let (Some(dec), Some(tx), Some(rs)) =
+                                (decoder.as_mut(), spk_tx.as_mut(), out_resampler.as_mut())
+                            {
+                                if let Ok(n) = dec.decode(&payload, &mut pcm_out, false) {
+                                    for &sample in &pcm_out[..n] {
+                                        rs.push(sample, |out_s| {
+                                            let _ = tx.push(out_s);
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        if let Ok(mut g) = status_bg.lock() {
+                            let mut st = session.status();
+                            st.sas_code = local_sas.clone();
+                            st.peer_nick = peer_nick.clone();
+                            *g = st;
+                        }
+                    }
+                }
+            }
+
+            drop(in_stream);
+            drop(out_stream);
+        });
+    });
+
+    P2pSessionHandle { cmd_tx, status }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

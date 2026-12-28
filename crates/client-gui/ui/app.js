@@ -481,7 +481,7 @@ function startPttCapture() {
 
 
 function setMicTest(enabled) {
-    const next = Boolean(enabled && !state.deafened && state.connected);
+    const next = Boolean(enabled && !state.deafened);
     state.micTestEnabled = next;
     if (els.micTestBtn) {
         els.micTestBtn.textContent = next ? t("audio.micTestStop") : t("audio.micTestStart");
@@ -2224,7 +2224,7 @@ if (invoke) {
   window.addEventListener("focus", bindSpeechGuard);
 })();
 
-// --- Soundboard (lokalne pliki WAV, bez limitu długości) ---
+// --- Soundboard (lokalne pliki audio, bez limitu długości) ---
 (function initSoundboard() {
     const SB_KEY = "squadtalk.soundboard.v1";
     const btn = document.getElementById("soundboard-btn");
@@ -2370,7 +2370,7 @@ if (invoke) {
         const path = (pathInput?.value || "").trim().replace(/^"|"$/g, "");
         if (!path) return;
         const fallbackName = path.split(/[\\/]/).pop() || (window.SquadI18n ? window.SquadI18n.t("sb.defaultClip") : "Clip");
-        const name = (nameInput?.value || "").trim() || fallbackName.replace(/\.wav$/i, "");
+        const name = (nameInput?.value || "").trim() || fallbackName.replace(/\.(mp3|wav|ogg|flac|m4a|aac)$/i, "");
         sb.clips.push({ name, path });
         if (nameInput) nameInput.value = "";
         if (pathInput) pathInput.value = "";
@@ -2419,9 +2419,9 @@ if (invoke) {
     }, true);
     function addClipFromPath(rawPath) {
         const p = (rawPath || "").trim().replace(/^"|"$/g, "");
-        if (!p || !/\.wav$/i.test(p)) return false;
+        if (!p || !/\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(p)) return false;
         const fallbackName = p.split(/[\\/]/).pop() || (window.SquadI18n ? window.SquadI18n.t("sb.defaultClip") : "Clip");
-        const name = (nameInput?.value || "").trim() || fallbackName.replace(/\.wav$/i, "");
+        const name = (nameInput?.value || "").trim() || fallbackName.replace(/\.(mp3|wav|ogg|flac|m4a|aac)$/i, "");
         sb.clips.push({ name, path: p });
         if (nameInput) nameInput.value = "";
         if (pathInput) pathInput.value = "";
@@ -2458,6 +2458,27 @@ if (invoke) {
 (function initP2pUi() {
     const RELAY_KEY = "squadtalk.relay.addr.v1";
     const btn = document.getElementById("p2p-btn");
+    let p2pPollTimer = null;
+    function startP2pStatusPoll() {
+        if (p2pPollTimer) return;
+        p2pPollTimer = setInterval(async () => {
+            try {
+                const st = await callTauri("p2p_status");
+                if (!st || !st.active) {
+                    clearInterval(p2pPollTimer);
+                    p2pPollTimer = null;
+                    return;
+                }
+                const label = st.transport === "direct"
+                    ? `P2P Direct (${st.peer_addr || st.room_code})`
+                    : st.transport === "relay"
+                        ? `Relay 8799 (${st.room_code})`
+                        : `Hole punching... (${st.room_code})`;
+                if (statusEl) statusEl.textContent = label;
+                if (badge) badge.classList.remove("hidden");
+            } catch (_) {}
+        }, 1000);
+    }
     const badge = document.getElementById("e2ee-badge");
     const modal = document.getElementById("p2p-modal");
     const closeBtn = document.getElementById("p2p-close-btn");
@@ -2493,15 +2514,11 @@ if (invoke) {
         const hasPassword = Boolean(passChk?.checked);
         if (relayAddr) localStorage.setItem(RELAY_KEY, relayAddr);
         try {
-            const code = relayAddr
-                ? await callTauri("relay_register_room", { relayAddr, roomName, hasPassword })
-                : await callTauri("create_p2p_invite", { hostAddr: null, roomName, hasPassword });
+            const code = await callTauri("p2p_start_host", { relayAddr, roomName, hasPassword, nick: (document.getElementById("nick-input")?.value || "").trim() });
             if (outInput) outInput.value = code;
             if (copyBtn) copyBtn.disabled = false;
             if (badge) badge.classList.remove("hidden");
-            if (statusEl) statusEl.textContent = relayAddr
-                ? ("Pokój zarejestrowany na relayu: " + code)
-                : ("Wygenerowano kod LAN/bezpośredni: " + code);
+            if (statusEl) statusEl.textContent = "Pokoj zarejestrowany: " + code; startP2pStatusPoll();
         } catch (err) {
             if (statusEl) statusEl.textContent = "Błąd: " + err;
         }
@@ -2518,10 +2535,10 @@ if (invoke) {
         const relayAddr = (relayInput?.value || "").trim();
         if (!code) return;
         try {
-            if (relayAddr && !code.startsWith("ST-P2P-")) {
-                const info = await callTauri("relay_join_room", { relayAddr, roomCode: code });
+            if (!code.startsWith("ST-P2P-")) {
+                const info = await callTauri("p2p_join_room", { relayAddr, roomCode: code, nick: (document.getElementById("nick-input")?.value || "").trim() });
                 if (badge) badge.classList.remove("hidden");
-                if (statusEl) statusEl.textContent = "Połączono z relayem: " + info;
+                if (statusEl) statusEl.textContent = "Laczenie: " + info; startP2pStatusPoll();
             } else {
                 const inv = await callTauri("decode_p2p_invite", { code });
                 if (badge) badge.classList.remove("hidden");
@@ -2652,3 +2669,224 @@ document.addEventListener("click", async (e) => {
   }
   window.open(url, "_blank", "noopener,noreferrer");
 });
+
+
+
+
+// === Przycisk Rozlacz bezposrednio w modalu P2P ===
+(function initP2pModalLeaveBtn() {
+    const callTauri = (cmd, args) => {
+        if (typeof invoke === "function") return invoke(cmd, args);
+        if (window.__TAURI__?.core?.invoke) return window.__TAURI__.core.invoke(cmd, args);
+        return Promise.reject("Tauri API unavailable");
+    };
+
+    function attach() {
+        const statusEl = document.getElementById("p2p-status");
+        if (!statusEl || document.getElementById("p2p-modal-leave-btn")) return;
+
+        const btn = document.createElement("button");
+        btn.id = "p2p-modal-leave-btn";
+        btn.type = "button";
+        btn.textContent = "Rozlacz P2P";
+        btn.style.cssText = "display:none;margin-top:8px;width:100%;padding:7px 10px;border:none;border-radius:7px;background:#dc2626;color:#fff;font-weight:600;cursor:pointer;";
+
+        btn.addEventListener("click", async () => {
+            try { await callTauri("p2p_leave"); } catch (_) {}
+            btn.style.display = "none";
+            const panel = document.getElementById("p2p-active-room-panel");
+            if (panel) panel.style.display = "none";
+            const badge = document.getElementById("e2ee-badge");
+            if (badge) badge.classList.add("hidden");
+            statusEl.textContent = "Rozlaczono.";
+        });
+
+        statusEl.insertAdjacentElement("afterend", btn);
+
+        setInterval(async () => {
+            try {
+                const st = await callTauri("p2p_status");
+                btn.style.display = (st && st.active) ? "block" : "none";
+            } catch (_) {}
+        }, 1000);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", attach);
+    } else {
+        attach();
+    }
+})();
+
+
+// === P2P Sidebar Channel (lewy panel zamiast Offline) ===
+(function initP2pSidebarChannel() {
+    const callTauri = (cmd, args) => {
+        if (typeof invoke === "function") return invoke(cmd, args);
+        if (window.__TAURI__?.core?.invoke) return window.__TAURI__.core.invoke(cmd, args);
+        return Promise.reject("Tauri API unavailable");
+    };
+
+    function ensureSidebarBox() {
+        let box = document.getElementById("p2p-sidebar-channel");
+        if (box) return box;
+
+        const pill = document.getElementById("tree-status-pill");
+        const header = pill ? (pill.closest(".pane-header") || pill.parentElement?.parentElement || pill.parentElement) : null;
+        if (!header || !header.parentElement) return null;
+
+        box = document.createElement("div");
+        box.id = "p2p-sidebar-channel";
+        box.style.cssText = "display:none;margin:8px;padding:10px;border-radius:8px;background:rgba(30,41,59,0.75);border:1px solid #334155;font-size:12px;color:#e2e8f0;";
+        box.innerHTML = [
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">',
+            '  <strong id="p2p-sb-title">Kanal P2P</strong>',
+            '  <span id="p2p-sb-sas" style="font-size:10px;color:#86efac;"></span>',
+            '</div>',
+            '<div id="p2p-sb-users" style="margin:6px 0;padding-left:10px;line-height:1.6;color:#cbd5e1;"></div>',
+            '<button id="p2p-sb-leave" type="button" style="width:100%;padding:5px 8px;border:none;border-radius:6px;background:#dc2626;color:#fff;font-size:11px;font-weight:600;cursor:pointer;">Rozlacz</button>'
+        ].join("");
+
+        header.insertAdjacentElement("afterend", box);
+
+        document.getElementById("p2p-sb-leave")?.addEventListener("click", async () => {
+            try { await callTauri("p2p_leave"); } catch (_) {}
+            box.style.display = "none";
+            const pillEl = document.getElementById("tree-status-pill");
+            if (pillEl) {
+                pillEl.textContent = "Offline";
+                pillEl.className = "pill pill-off";
+            }
+            const panel = document.getElementById("p2p-active-room-panel");
+            if (panel) panel.style.display = "none";
+            const badge = document.getElementById("e2ee-badge");
+            if (badge) badge.classList.add("hidden");
+        });
+
+        return box;
+    }
+
+    async function refreshSidebar() {
+        try {
+            const st = await callTauri("p2p_status");
+            const box = ensureSidebarBox();
+            const pill = document.getElementById("tree-status-pill");
+            if (!box) return;
+
+            if (!st || !st.active) {
+                box.style.display = "none";
+                if (pill && pill.dataset.p2pActive === "1") {
+                    pill.dataset.p2pActive = "0"; delete pill.dataset.p2pText; delete pill.dataset.p2pClass;
+                    pill.textContent = "Offline";
+                    pill.className = "pill pill-off";
+                }
+                return;
+            }
+
+            box.style.display = "block";
+            if (pill) {
+                pill.dataset.p2pActive = "1";
+                if (st.transport === "direct") {
+                    pill.dataset.p2pText = "P2P Direct"; pill.dataset.p2pClass = "pill pill-on"; pill.textContent = "P2P Direct";
+                    pill.className = "pill pill-on";
+                } else if (st.transport === "relay") {
+                    pill.dataset.p2pText = "Relay 8799"; pill.dataset.p2pClass = "pill pill-on"; pill.textContent = "Relay 8799";
+                    pill.className = "pill pill-on";
+                } else {
+                    pill.dataset.p2pText = "Hole punching"; pill.dataset.p2pClass = "pill pill-off"; pill.textContent = "Hole punching";
+                    pill.className = "pill pill-off";
+                }
+            }
+
+            const titleEl = document.getElementById("p2p-sb-title");
+            const sasEl = document.getElementById("p2p-sb-sas");
+            const usersEl = document.getElementById("p2p-sb-users");
+
+            if (titleEl) {
+                titleEl.textContent = "# " + (st.room_code || "P2P");
+            }
+            if (sasEl) {
+                sasEl.textContent = st.sas_code ? ("E2EE " + st.sas_code) : "E2EE ...";
+            }
+            if (usersEl) {
+                const myNick = (document.getElementById("nick-input")?.value || "Ty").trim() || "Ty";
+                const rows = ["<div>&#9679; " + myNick + " (Ty)</div>"];
+                if (st.peer_addr) {
+                    const peerName = st.peer_nick || "Uczestnik";
+                    const peerLabel = st.transport === "relay"
+                        ? (peerName + " (przez relay)")
+                        : (peerName + " (Direct)");
+                    rows.push("<div>&#9679; " + peerLabel + "</div>");
+                } else {
+                    rows.push('<div style="color:#94a3b8;">Oczekiwanie na druga osobe...</div>');
+                }
+                usersEl.innerHTML = rows.join("");
+            }
+        } catch (_) {}
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => {
+            refreshSidebar();
+            setInterval(refreshSidebar, 1000);
+        });
+    } else {
+        refreshSidebar();
+        setInterval(refreshSidebar, 1000);
+    }
+})();
+
+
+// === p2p-pill-lock-observer: zapobiega miganiu Offline <-> Relay 8799 ===
+(function initP2pPillLock() {
+    function install() {
+        const pill = document.getElementById("tree-status-pill");
+        if (!pill) return;
+
+        const obs = new MutationObserver(() => {
+            if (pill.dataset.p2pActive === "1" && pill.dataset.p2pText) {
+                if (pill.textContent !== pill.dataset.p2pText) {
+                    pill.textContent = pill.dataset.p2pText;
+                }
+                if (pill.dataset.p2pClass && pill.className !== pill.dataset.p2pClass) {
+                    pill.className = pill.dataset.p2pClass;
+                }
+            }
+        });
+        obs.observe(pill, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", install);
+    } else {
+        install();
+    }
+})();
+
+
+// === p2p-hide-offline-row: ukrywa wiersz Offline pod karta P2P ===
+(function initP2pHideOfflineRow() {
+    function sync() {
+        const box = document.getElementById("p2p-sidebar-channel");
+        if (!box || !box.parentElement) return;
+        const p2pActive = box.style.display !== "none";
+        const siblings = box.parentElement.children;
+        for (const el of siblings) {
+            if (el === box) continue;
+            if (el.id === "p2p-sidebar-channel") continue;
+            const txt = (el.textContent || "").trim();
+            if (txt === "Offline") {
+                el.style.display = p2pActive ? "none" : "";
+            }
+        }
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => {
+            sync();
+            setInterval(sync, 500);
+        });
+    } else {
+        sync();
+        setInterval(sync, 500);
+    }
+})();
