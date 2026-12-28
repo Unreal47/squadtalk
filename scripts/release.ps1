@@ -155,33 +155,15 @@ function Update-ChangelogFromCommits {
     Write-Host "---------------------" -ForegroundColor DarkGray
 }
 
-Write-Host "=== 2. Podmiana wersji -> $ver ===" -ForegroundColor Cyan
-$tomls = @("Cargo.toml") + (Get-ChildItem "crates" -Directory | ForEach-Object { "crates\$($_.Name)\Cargo.toml" })
-foreach ($rel in $tomls) {
-    $full = Join-Path $repoRoot $rel
-    if (Test-Path $full) { Update-CargoVersion -Path $full -NewVer $ver }
-}
-
-foreach ($rel in @("crates\client-gui\tauri.conf.json", "crates\client-gui\src-tauri\tauri.conf.json")) {
-    $full = Join-Path $repoRoot $rel
-    if (Test-Path $full) {
-        $raw = [IO.File]::ReadAllText($full, [Text.Encoding]::UTF8)
-        $upd = ([regex]'("version"\s*:\s*")\d+\.\d+\.\d+(")').Replace($raw, ('${1}' + $ver + '${2}'), 1)
-        if ($upd -ne $raw) {
-            [IO.File]::WriteAllText($full, $upd, $utf8)
-            Write-Host "[OK] $rel" -ForegroundColor Green
-        }
-    }
-}
-
-foreach ($rel in @("crates\client-gui\ui\index.html", "crates\client-gui\ui\settings.html")) {
-    $full = Join-Path $repoRoot $rel
-    if (Test-Path $full) {
-        $raw = [IO.File]::ReadAllText($full, [Text.Encoding]::UTF8)
-        $upd = [regex]::Replace($raw, '(id="(?:app-version-badge|settings-app-version)"[^>]*>)v?\d+\.\d+\.\d+', ('${1}v' + $ver))
-        if ($upd -ne $raw) {
-            [IO.File]::WriteAllText($full, $upd, $utf8)
-            Write-Host "[OK] $rel" -ForegroundColor Green
+Write-Host "=== 2. Podmiana wersji -> $ver (Cargo.toml) ===" -ForegroundColor Cyan
+Update-CargoVersion -Path (Join-Path $repoRoot "Cargo.toml") -NewVer $ver
+foreach ($dir in (Get-ChildItem "crates" -Directory)) {
+    $p = Join-Path $dir.FullName "Cargo.toml"
+    if (Test-Path $p) {
+        $t = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
+        $pkg = [regex]::Match($t, '(?ms)^\[package\].*?(?=^\[|\z)').Value
+        if ($pkg -match '(?m)^version\s*=\s*"\d+\.\d+\.\d+"') {
+            Write-Host "[UWAGA] crates\$($dir.Name)\Cargo.toml ma wpisana wersje zamiast version.workspace = true" -ForegroundColor Yellow
         }
     }
 }
