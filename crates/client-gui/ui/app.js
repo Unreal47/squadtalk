@@ -2907,3 +2907,86 @@ document.addEventListener("click", async (e) => {
         setInterval(sync, 500);
     }
 })();
+
+// === Auto-check update on startup (custom modal) ===
+function showUpdateModal(latestTag, currentVersion) {
+  if (document.getElementById("st-update-modal")) return;
+
+  const overlay = document.createElement("div");
+  overlay.id = "st-update-modal";
+  overlay.className = "st-update-overlay";
+
+  const curText = currentVersion ? `v${String(currentVersion).replace(/^v/, "")}` : "current";
+  const verText = latestTag || "new version";
+
+  overlay.innerHTML = `
+    <div class="st-update-dialog" role="dialog" aria-modal="true" aria-labelledby="st-update-title">
+      <div class="st-update-header">
+        <span class="st-update-badge">Update available</span>
+        <h3 id="st-update-title">SquadTalk ${verText}</h3>
+      </div>
+      <p class="st-update-text">
+        A new version of SquadTalk is available (<strong>${verText}</strong>, you have <strong>${curText}</strong>).
+        Would you like to download and install it now?
+      </p>
+      <p class="st-update-status" id="st-update-status"></p>
+      <div class="st-update-actions">
+        <button type="button" class="st-btn st-btn-secondary" id="st-update-later">Later</button>
+        <button type="button" class="st-btn st-btn-primary" id="st-update-now">Update now</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const close = () => {
+    document.removeEventListener("keydown", onKeyDown);
+    overlay.remove();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === "Escape") close();
+  };
+
+  document.addEventListener("keydown", onKeyDown);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+
+  const laterBtn = overlay.querySelector("#st-update-later");
+  const nowBtn = overlay.querySelector("#st-update-now");
+  const statusEl = overlay.querySelector("#st-update-status");
+
+  laterBtn.addEventListener("click", close);
+  nowBtn.addEventListener("click", async () => {
+    nowBtn.disabled = true;
+    laterBtn.disabled = true;
+    nowBtn.textContent = "Updating...";
+    if (statusEl) statusEl.textContent = "Downloading and verifying update...";
+    try {
+      await applySquadTalkUpdate();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `Update failed: ${err}`;
+      nowBtn.disabled = false;
+      laterBtn.disabled = false;
+      nowBtn.textContent = "Retry";
+    }
+  });
+}
+
+async function autoCheckUpdateOnStartup() {
+  try {
+    const info = await checkSquadTalkUpdate();
+    if (info && (info.has_update ?? info.available)) {
+      const ver = info.latest_tag ?? info.latest_version ?? info.version ?? "new version";
+      showUpdateModal(ver, info.current_version);
+    }
+  } catch (err) {
+    console.warn("[auto-update] Startup check failed:", err);
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => setTimeout(autoCheckUpdateOnStartup, 2000));
+} else {
+  setTimeout(autoCheckUpdateOnStartup, 2000);
+}

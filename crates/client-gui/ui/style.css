@@ -1229,3 +1229,91 @@ html, body {
 .chat-link:hover {
     opacity: 0.85;
 }
+
+/* === Auto-update startup modal === */
+.st-update-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(4px);
+    padding: 16px;
+}
+.st-update-dialog {
+    width: 100%;
+    max-width: 420px;
+    background: var(--bg-secondary, #1a1d24);
+    color: var(--text-primary, #f1f5f9);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 20px 22px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+.st-update-header {
+    margin-bottom: 10px;
+}
+.st-update-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent, #14b8a6);
+    background: rgba(20, 184, 166, 0.14);
+    border: 1px solid rgba(20, 184, 166, 0.35);
+    border-radius: 999px;
+    padding: 2px 8px;
+    margin-bottom: 8px;
+}
+.st-update-header h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+}
+.st-update-text {
+    margin: 0 0 10px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-secondary, #cbd5e1);
+}
+.st-update-status {
+    margin: 0 0 14px;
+    min-height: 18px;
+    font-size: 12px;
+    color: var(--accent, #14b8a6);
+}
+.st-update-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+.st-btn {
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s ease, transform 0.1s ease;
+}
+.st-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+.st-btn-secondary {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary, #f1f5f9);
+}
+.st-btn-secondary:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.14);
+}
+.st-btn-primary {
+    background: var(--accent, #14b8a6);
+    color: #0b1116;
+}
+.st-btn-primary:hover:not(:disabled) {
+    opacity: 0.9;
+}
