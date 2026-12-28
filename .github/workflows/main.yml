@@ -42,8 +42,12 @@ jobs:
           for conf in crates/client-gui/tauri.conf.json crates/client-gui/src-tauri/tauri.conf.json; do
             if [ -f "$conf" ]; then
               CONF_VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$conf" | head -n1)
-              echo "$conf: $CONF_VER"
-              test "$CONF_VER" = "$TAG_VER"
+              if [ -n "$CONF_VER" ]; then
+                echo "$conf: $CONF_VER"
+                test "$CONF_VER" = "$TAG_VER"
+              else
+                echo "$conf: inherits from Cargo.toml"
+              fi
             fi
           done
 
@@ -100,7 +104,11 @@ jobs:
             choco install nsis -y --no-progress | Out-Null
             $makensis = @{ Source = "C:\Program Files (x86)\NSIS\makensis.exe" }
           }
-          & $makensis.Source "installer\squadtalk.nsi"
+          $cargoRaw = Get-Content "Cargo.toml" -Raw -Encoding UTF8
+          $wsSec = [regex]::Match($cargoRaw, '(?ms)^\[workspace\.package\].*?(?=^\[|\z)').Value
+          $appVer = [regex]::Match($wsSec, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if (-not $appVer) { throw "Cannot read version from [workspace.package] in Cargo.toml" }
+          & $makensis.Source "/DAPP_VERSION=$appVer" "installer\squadtalk.nsi"
           if (-not (Test-Path "dist\SquadTalk-setup-x64.exe")) {
             throw "Missing dist\SquadTalk-setup-x64.exe"
           }

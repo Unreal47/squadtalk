@@ -1,7 +1,7 @@
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.3.8"
+  !define APP_VERSION "0.0.0-dev"
 !endif
 
 Name "SquadTalk"
