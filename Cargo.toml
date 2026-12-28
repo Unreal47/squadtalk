@@ -1,4 +1,4 @@
-[workspace]
+﻿[workspace]
 resolver = "2"
 members = [
     "crates/protocol",
@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.13"
+version = "0.4.15"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
@@ -35,7 +35,7 @@ chacha20poly1305 = "0.10"
 base64 = "0.22"
 imagesize = "0.13"
 
-# Wewnętrzne craty
+# WewnÄ™trzne craty
 protocol = { path = "crates/protocol" }
 dsp-audio = { path = "crates/dsp-audio" }
 net = { path = "crates/net" }
