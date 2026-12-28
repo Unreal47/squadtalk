@@ -1,4 +1,5 @@
-<img width="1920" height="1040" alt="image" src="https://github.com/user-attachments/assets/6acc9d41-07b1-4b70-9ac6-ba3c91c2da46" />
+<img width="982" height="936" alt="image" src="https://github.com/user-attachments/assets/29645eea-ae04-4b3a-a087-cb4fdc1e480b" />
+
 
 # SquadTalk
 
