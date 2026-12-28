@@ -15,7 +15,43 @@ permissions:
   contents: write
 
 jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tag matches Cargo.toml version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="$INPUT_TAG"
+          fi
+          TAG_VER="${TAG#v}"
+
+          SERVER_VER=$(sed -n 's/^version = "\([^"]*\)"/\1/p' crates/server/Cargo.toml | head -n1)
+          CLIENT_VER=$(sed -n 's/^version = "\([^"]*\)"/\1/p' crates/client-gui/Cargo.toml | head -n1)
+
+          echo "Tag version: $TAG_VER | server: $SERVER_VER | client-gui: $CLIENT_VER"
+          test -n "$TAG_VER"
+          test "$TAG_VER" = "$SERVER_VER"
+          test "$TAG_VER" = "$CLIENT_VER"
+
+          for conf in crates/client-gui/tauri.conf.json crates/client-gui/src-tauri/tauri.conf.json; do
+            if [ -f "$conf" ]; then
+              CONF_VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$conf" | head -n1)
+              echo "$conf: $CONF_VER"
+              test "$CONF_VER" = "$TAG_VER"
+            fi
+          done
+
   build-linux-server:
+    needs: verify-version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +70,7 @@ jobs:
           path: dist/*
 
   build-windows-client:
+    needs: verify-version
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
