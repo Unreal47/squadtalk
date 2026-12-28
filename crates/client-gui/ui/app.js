@@ -3079,9 +3079,142 @@ if (document.readyState === "loading") {
       if (invoke) {
         invoke("play_sfx", { kind: "poke" }).catch((e) => console.warn("[poke] sfx err:", e));
       }
-      showPokeToast(p.from_nick, p.message);
+      showPokeModal(p);
     }).catch((e) => console.error("[poke] listen err:", e));
   }
 
   bindListener();
 })();
+
+function appendPokeEventToUi(text, kind = "poke") {
+  const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const tone = kind === "err" ? "error" : kind === "out" ? "info" : "ok";
+
+  if (typeof state !== "undefined" && Array.isArray(state.logs)) {
+    state.lastLogSeq = (Number(state.lastLogSeq) || 0) + 1;
+    state.logs.push({
+      seq: state.lastLogSeq,
+      time: timeStr,
+      text,
+      kind: tone,
+      scope: "events",
+    });
+    if (state.logs.length > 500) state.logs.shift();
+    if (state.activeTab === "events" && typeof renderBottom === "function") {
+      renderBottom();
+    }
+    return;
+  }
+
+  console.log(`[poke-event ${timeStr}]`, text);
+}
+function showPokeModal(payload) {
+  const existing = document.getElementById("st-poke-modal");
+  if (existing) existing.remove();
+
+  const fromId = payload?.from_user_id ?? payload?.fromUserId;
+  const fromNick = payload?.from_nick || payload?.fromNick || `User #${fromId ?? "?"}`;
+  const msg = (payload?.message || "").trim();
+
+  appendPokeEventToUi(`Poke od ${fromNick}${msg ? `: "${msg}"` : ""}`, "poke");
+
+  const resolveInvoke = () => {
+    if (typeof getInvoke === "function") {
+      const fn = getInvoke();
+      if (typeof fn === "function") return fn;
+    }
+    return window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke || null;
+  };
+
+  const backdrop = document.createElement("div");
+  backdrop.id = "st-poke-modal";
+  backdrop.style.cssText =
+    "position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,0.65);backdrop-filter:blur(2px);";
+
+  const card = document.createElement("div");
+  card.style.cssText =
+    "min-width:320px;max-width:460px;width:90%;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;border-radius:12px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.6);display:flex;flex-direction:column;gap:12px;";
+
+  const title = document.createElement("div");
+  title.textContent = `Poke od ${fromNick}`;
+  title.style.cssText = "font-size:18px;font-weight:700;color:#e0f2fe;";
+
+  const body = document.createElement("div");
+  body.textContent = msg || "Zaczepia cię na serwerze.";
+  body.style.cssText = "font-size:14px;line-height:1.45;color:#cbd5e1;word-break:break-word;";
+
+  const statusEl = document.createElement("div");
+  statusEl.style.cssText = "font-size:12px;color:#f87171;min-height:16px;display:none;";
+
+  const actions = document.createElement("div");
+  actions.style.cssText = "display:flex;justify-content:flex-end;gap:8px;margin-top:6px;";
+
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.textContent = "Zamknij";
+  closeBtn.style.cssText =
+    "background:#1e293b;color:#f8fafc;border:1px solid #475569;padding:7px 14px;border-radius:8px;cursor:pointer;font-weight:600;";
+  closeBtn.onclick = () => backdrop.remove();
+
+  const hasValidId = fromId !== undefined && fromId !== null && Number.isFinite(Number(fromId));
+  let replyInput = null;
+  let replyBtn = null;
+
+  const sendReply = async () => {
+    if (!hasValidId || !replyBtn) return;
+    const inv = resolveInvoke();
+    if (!inv) {
+      statusEl.textContent = "Brak dostępu do Tauri invoke w tym oknie.";
+      statusEl.style.display = "block";
+      return;
+    }
+    const text = (replyInput?.value || "").trim() || "Odpowiadam na poke!";
+    replyBtn.disabled = true;
+    if (replyInput) replyInput.disabled = true;
+    statusEl.style.display = "none";
+    try {
+      await inv("poke_user", { targetUserId: Number(fromId), message: text });
+      appendPokeEventToUi(`Odpowiedź Poke do ${fromNick}: "${text}"`, "out");
+      backdrop.remove();
+    } catch (err) {
+      console.error("[poke] reply failed:", err);
+      appendPokeEventToUi(`Błąd Poke do ${fromNick}: ${String(err)}`, "err");
+      statusEl.textContent = `Błąd wysyłania: ${String(err)}`;
+      statusEl.style.display = "block";
+      replyBtn.disabled = false;
+      if (replyInput) replyInput.disabled = false;
+    }
+  };
+
+  if (hasValidId) {
+    replyInput = document.createElement("input");
+    replyInput.type = "text";
+    replyInput.placeholder = "Wpisz treść odpowiedzi (Enter wysyła)...";
+    replyInput.maxLength = 200;
+    replyInput.style.cssText =
+      "width:100%;box-sizing:border-box;background:#020617;color:#f8fafc;border:1px solid #334155;border-radius:8px;padding:9px 12px;font-size:13px;outline:none;";
+    replyInput.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        sendReply();
+      }
+    };
+
+    replyBtn = document.createElement("button");
+    replyBtn.type = "button";
+    replyBtn.textContent = "Odpowiedz Poke";
+    replyBtn.style.cssText =
+      "background:#0284c7;color:#fff;border:0;padding:7px 14px;border-radius:8px;cursor:pointer;font-weight:600;";
+    replyBtn.onclick = sendReply;
+
+    actions.append(replyBtn);
+  }
+
+  actions.append(closeBtn);
+  card.append(title, body);
+  if (replyInput) card.append(replyInput);
+  card.append(statusEl, actions);
+  backdrop.append(card);
+  document.body.append(backdrop);
+  if (replyInput) replyInput.focus();
+}
