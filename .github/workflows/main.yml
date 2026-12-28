@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.3.2)"
+        description: "Release tag (e.g. v0.3.3)"
         required: true
-        default: "v0.3.2"
+        default: "v0.3.3"
 
 permissions:
   contents: write
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check tag matches Cargo.toml version
+      - name: Check tag matches workspace and Tauri versions
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
@@ -85,8 +85,6 @@ jobs:
           Copy-Item $src $dst -Force
           $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
           "$hash  SquadTalk-windows-x64.exe" | Out-File -FilePath "$dst.sha256" -Encoding ascii -NoNewline
-
-      # === TU DODAJESZ NSIS ===
       - name: Build NSIS installer and sha256
         shell: pwsh
         run: |
@@ -104,7 +102,6 @@ jobs:
           if (-not (Test-Path $setup)) { throw "Missing $setup" }
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
           "$hash  SquadTalk-setup-x64.exe" | Out-File -FilePath "$setup.sha256" -Encoding ascii -NoNewline
-
       - uses: actions/upload-artifact@v4
         with:
           name: client-windows
@@ -126,8 +123,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
         run: |
+          set -euo pipefail
+          TAG_VER="${TAG_NAME#v}"
+          NOTES_FILE="$(mktemp)"
+          HAS_NOTES=0
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$TAG_VER" '
+              /^## \[/ { if (found) exit; if ($0 ~ "^## \\[" ver "\\]") { found=1; next } }
+              found { print }
+            ' CHANGELOG.md > "$NOTES_FILE"
+            if grep -q '[^[:space:]]' "$NOTES_FILE"; then
+              HAS_NOTES=1
+            fi
+          fi
+
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            if [ "$HAS_NOTES" -eq 1 ]; then
+              gh release edit "$TAG_NAME" --notes-file "$NOTES_FILE"
+            fi
             gh release upload "$TAG_NAME" artifacts/* --clobber
           else
-            gh release create "$TAG_NAME" artifacts/* --title "$TAG_NAME" --generate-notes
+            if [ "$HAS_NOTES" -eq 1 ]; then
+              gh release create "$TAG_NAME" artifacts/* --title "$TAG_NAME" --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG_NAME" artifacts/* --title "$TAG_NAME" --generate-notes
+            fi
           fi
