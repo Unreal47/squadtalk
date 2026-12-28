@@ -7,15 +7,17 @@ use server::{ServerHandle, ServerOptions};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if std::env::args().any(|a| a == "--check-update") {
-        let rt = tokio::runtime::Runtime::new()?;
-        let has = rt.block_on(update::run_server_update(env!("CARGO_PKG_VERSION"), true)).map_err(anyhow::Error::msg)?;
+        if std::env::args().any(|a| a == "--help" || a == "-h") {
+        println!("Usage: squadtalk-server [BIND_ADDR] | --check-update | --update");
+        return Ok(());
+    }
+if std::env::args().any(|a| a == "--check-update") {
+        let has = update::run_server_update(env!("CARGO_PKG_VERSION"), true).await.map_err(anyhow::Error::msg)?;
         println!("{}", if has { "UPDATE_AVAILABLE" } else { "UP_TO_DATE" });
         return Ok(());
     }
     if std::env::args().any(|a| a == "--update") {
-        let rt = tokio::runtime::Runtime::new()?;
-        rt.block_on(update::run_server_update(env!("CARGO_PKG_VERSION"), false)).map_err(anyhow::Error::msg)?;
+        update::run_server_update(env!("CARGO_PKG_VERSION"), false).await.map_err(anyhow::Error::msg)?;
         return Ok(());
     }
     let mut args = std::env::args().skip(1);
