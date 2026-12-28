@@ -38,7 +38,7 @@
           if (info?.current_version && verEl) verEl.textContent = "v" + String(info.current_version).replace(/^v/, "");
           const hasUpd = Boolean(info?.has_update ?? info?.update_available);
           if (applyBtn) applyBtn.disabled = !hasUpd;
-          if (statusEl) statusEl.textContent = hasUpd ? ("Dostępna: " + (info.latest_version ?? info.version ?? "")) : ("Aktualna: " + (info?.current_version ?? ""));
+          if (statusEl) statusEl.textContent = hasUpd ? ("Dostępna: " + (info.latest_tag ?? info.latest_version ?? info.version ?? "")) : ("Aktualna: " + (info?.current_version ?? ""));
         } catch (e) {
           if (statusEl) statusEl.textContent = String(e);
         }

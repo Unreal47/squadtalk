@@ -2598,8 +2598,8 @@ async function onCheckUpdateClick(btn) {
   try {
     const info = await checkSquadTalkUpdate();
     const applyBtn = document.querySelector("#apply-update-btn, [data-action='apply-update']");
-    if (info && info.available) {
-      const ver = info.latest_version ?? info.version ?? "new version";
+    if (info && (info.has_update ?? info.available)) {
+      const ver = info.latest_tag ?? info.latest_version ?? info.version ?? "new version";
       setUpdateStatus(tUpdate("update.available", "Update available: {version}", { version: ver }));
       if (applyBtn) applyBtn.disabled = false;
     } else {
