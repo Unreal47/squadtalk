@@ -598,7 +598,7 @@
     <div id="channel-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <form id="channel-form" class="modal-box" autocomplete="off">
             <div class="modal-head">
-                <span data-i18n="modal.newChannelTitle">Nowy kanał</span>
+                <span id="channel-modal-title" data-i18n="modal.newChannelTitle">Nowy kanał</span>
                 <button type="button" class="link-btn modal-close" data-close="channel-modal" data-i18n-title="btn.close" data-i18n-aria-label="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
             </div>
             <div class="modal-body">
@@ -635,7 +635,7 @@
                         <option value="" data-i18n="channel.noParent">Bez kategorii</option>
                     </select>
                 </label>
-                <div class="permission-grid">
+                <div id="channel-permissions" class="permission-grid">
                     <label><input id="perm-can-join" type="checkbox" checked /><span data-i18n="channel.joinPermission">Wchodzenie</span></label>
                     <label><input id="perm-can-speak" type="checkbox" checked /><span data-i18n="channel.speakPermission">Mówienie</span></label>
                     <label><input id="perm-can-chat" type="checkbox" checked /><span data-i18n="channel.chatPermission">Pisanie</span></label>
@@ -646,7 +646,7 @@
             </div>
             <div class="modal-foot">
                 <button type="button" class="btn btn-subtle" data-close="channel-modal" data-i18n="btn.cancel">Anuluj</button>
-                <button type="submit" class="btn btn-accent" data-i18n="btn.create">Utwórz</button>
+                <button id="channel-submit" type="submit" class="btn btn-accent" data-i18n="btn.create">Utwórz</button>
             </div>
         </form>
     </div>
@@ -694,10 +694,6 @@
                 <label class="modal-field">
                     <span data-i18n="modal.pwLabel">Wpisz hasło do kanału</span>
                     <input id="pw-input" type="password" required />
-                </label>
-                <label class="modal-field">
-                    <span data-i18n="channel.inviteCodeOptional">Kod zaproszenia (opcjonalnie)</span>
-                    <input id="invite-code-input" type="text" autocomplete="off" />
                 </label>
             </div>
             <div class="modal-foot">

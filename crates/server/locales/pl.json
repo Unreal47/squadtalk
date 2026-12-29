@@ -47,6 +47,7 @@
   "err.pw_locked": "Zbyt wiele błędnych haseł — odczekaj 60 s.",
   "err.wrong_password": "Nieprawidłowe hasło do kanału.",
   "err.channel_not_found": "Wybrany kanał nie istnieje.",
+  "err.channel_invites_removed": "Kody zaproszeń do kanałów nie są już obsługiwane.",
   "err.channel_full": "Kanał jest pełny.",
   "err.admin_create_ch": "Tylko administrator może tworzyć kanały.",
   "err.channel_limit": "Osiągnięto limit liczby kanałów na serwerze.",

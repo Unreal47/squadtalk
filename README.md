@@ -18,9 +18,9 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 
 * **Roles and channel permissions:** Owner, Administrator, Moderator and User roles with channel-level join, speak, chat and moderation permissions.
 * **Server administration:** Owner-only role changes, token rotation, audit logs and confirmation of critical administrative actions.
-* **Channel management:** Create categories and subchannels, edit channel settings, set passwords and limits, and generate limited or expiring invitations.
+* **Channel management:** Create categories and subchannels, edit channel settings, and set passwords and limits.
 * **Moderation:** Kick, ban, timeout, warning, server mute and server deafen actions.
-* **Chat:** Emoji reactions, message editing and deletion, and searchable server/channel history.
+* **Chat:** Searchable server and channel history.
 * **Favorites:** Save per-server nicknames and passwords, pin TLS certificates and connect to a selected favorite automatically at startup.
 * **Profiles and social lists:** Local profiles, status, bios, avatars, friends and blocked-user lists stored on the client.
 * **Connection quality:** Live RTT and packet-loss indicators with automatic reconnect and restoration of the previous channel.
@@ -37,7 +37,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 ## Getting Started
 
 1. **Host a dedicated server:** You need a **SquadTalk server** hosted on **Windows or Linux**. Grab the server binary from **Releases** (or build it from source with `cargo build --release -p server`) and run it on a reachable machine.
-2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.1`).
+2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.2`).
 3. **Configure audio:** Launch **SquadTalk**, pick your input/output devices in **Settings → Audio**, and verify mute/deafen controls.
 4. **Join a room:** Connect using a relay room code or create/join an end-to-end-encrypted P2P room with an invite code.
 

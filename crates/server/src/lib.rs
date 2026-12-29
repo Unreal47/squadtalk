@@ -6,6 +6,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub mod i18n;
 pub mod update;
+#[cfg(test)]
+mod tests;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -16,7 +18,6 @@ use protocol::{
     MAX_IMAGE_PIXELS, MAX_IMAGE_RAW_BYTES, MAX_KICK_REASON_LEN, MAX_NICK_LEN, MAX_UDP_PACKET,
     ServerRole,
     ChannelPermissions,
-    ChannelInvite,
     AdminAuditEntry,
     ChatReaction,
 };
@@ -297,7 +298,6 @@ struct ServerState {
     bans: BanList,
     timeouts: HashMap<String, u64>,
     warnings: HashMap<String, u32>,
-    invites: HashMap<String, ChannelInvite>,
     total_conns: usize,
     ip_conns: HashMap<IpAddr, usize>,
     auth_failures: HashMap<IpAddr, (u32, Instant)>,
@@ -1214,6 +1214,12 @@ async fn handle_client(
                 ));
             }
             ClientControlMsg::SwitchRoom { room_id, password, invite_code } => {
+                if invite_code.as_deref().is_some_and(|code| !code.trim().is_empty()) {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.channel_invites_removed"),
+                    });
+                    continue;
+                }
                 let (caller_role, stored_hash, required_role, auth_locked) = {
                     let mut st = lock_state(&state);
                     let locked = st.is_auth_locked(remote_ip);
@@ -1230,34 +1236,7 @@ async fn handle_client(
                     (role, hash, required_role, locked)
                 };
 
-                let (invite_valid, _invited_role) = if let Some(code) = invite_code.as_deref() {
-                    let mut st = lock_state(&state);
-                    let now = now_ms();
-                    if let Some(invite) = st.invites.get_mut(code.trim()) {
-                        let expired = invite.expires_at_ms.is_some_and(|expires| expires <= now);
-                        let exhausted = invite.uses >= invite.max_uses;
-                        if invite.room_id == room_id && !expired && !exhausted {
-                            invite.uses = invite.uses.saturating_add(1);
-                            let role = invite.role;
-                            if let Some(client) = st.clients.get_mut(&user_id) {
-                                if role > client.role {
-                                    client.role = role;
-                                    client.is_admin = role >= ServerRole::Moderator;
-                                }
-                            }
-                            st.broadcast_state();
-                            (true, role)
-                        } else {
-                            (false, ServerRole::User)
-                        }
-                    } else {
-                        (false, ServerRole::User)
-                    }
-                } else {
-                    (false, ServerRole::User)
-                };
-
-                if !invite_valid && caller_role < required_role {
+                if caller_role < required_role {
                     let _ = ctrl_tx.try_send(ServerControlMsg::Error {
                         message: tr.t("err.channel_not_found"),
                     });
@@ -1267,14 +1246,14 @@ async fn handle_client(
                     let st = lock_state(&state);
                     st.channel_permission(user_id, room_id, "join")
                 };
-                if !invite_valid && !can_join {
+                if !can_join {
                     let _ = ctrl_tx.try_send(ServerControlMsg::Error {
                         message: tr.t("err.channel_not_found"),
                     });
                     continue;
                 }
 
-                if !invite_valid && caller_role < ServerRole::Moderator {
+                if caller_role < ServerRole::Moderator {
                     if let Some(expected_hash) = stored_hash {
                         if auth_locked {
                             let _ = ctrl_tx.try_send(ServerControlMsg::Error {
@@ -1308,7 +1287,7 @@ async fn handle_client(
                     continue;
                 };
 
-                if !invite_valid && caller_role < ServerRole::Moderator && ch.meta.max_users > 0 {
+                if caller_role < ServerRole::Moderator && ch.meta.max_users > 0 {
                     let current_count = st
                         .clients
                         .values()
@@ -1515,46 +1494,11 @@ async fn handle_client(
                     "[PERMISSIONS] #{user_id} {assigned_nick} updated channel #{room_id}"
                 ));
             }
-            ClientControlMsg::CreateChannelInvite { room_id, max_uses, expires_in_secs, role } => {
-                let mut st = lock_state(&state);
-                if st.role(user_id) < ServerRole::Administrator
-                    || !st.channels.contains_key(&room_id)
-                {
-                    continue;
-                }
-                let bytes = match net::random_bytes::<12>() {
-                    Ok(bytes) => bytes,
-                    Err(_) => continue,
-                };
-                let code = net::hex_encode(&bytes).to_uppercase();
-                let expires_at_ms = if expires_in_secs == 0 {
-                    None
-                } else {
-                    Some(now_ms().saturating_add(expires_in_secs as u64 * 1000))
-                };
-                let invite = ChannelInvite {
-                    code: code.clone(),
-                    room_id,
-                    expires_at_ms,
-                    max_uses: max_uses.clamp(1, 100),
-                    uses: 0,
-                    role,
-                };
-                st.invites.insert(code, invite.clone());
-                let _ = ctrl_tx.try_send(ServerControlMsg::ChannelInviteCreated { invite });
-                st.log(format!(
-                    "[INVITE] #{user_id} {assigned_nick} created invite for channel #{room_id}"
-                ));
-            }
-            ClientControlMsg::RevokeChannelInvite { code } => {
-                let mut st = lock_state(&state);
-                if st.role(user_id) < ServerRole::Administrator {
-                    continue;
-                }
-                st.invites.remove(code.trim());
-                st.log(format!(
-                    "[INVITE] #{user_id} {assigned_nick} revoked invite"
-                ));
+            ClientControlMsg::CreateChannelInvite { .. }
+            | ClientControlMsg::RevokeChannelInvite { .. } => {
+                let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                    message: tr.t("err.channel_invites_removed"),
+                });
             }
             ClientControlMsg::DeleteChannel { room_id } => {
                 let mut st = lock_state(&state);
@@ -2204,7 +2148,6 @@ impl ServerHandle {
             bans,
             timeouts: HashMap::new(),
             warnings: HashMap::new(),
-            invites: HashMap::new(),
             total_conns: 0,
             ip_conns: HashMap::new(),
             auth_failures: HashMap::new(),

@@ -696,30 +696,6 @@ html, body {
     font-style: italic;
 }
 
-.chat-actions,
-.chat-reactions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.chat-actions button,
-.chat-reactions button {
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--text-dim);
-    cursor: pointer;
-    font-size: 11px;
-    padding: 2px 5px;
-}
-
-.chat-actions button:hover,
-.chat-reactions button:hover {
-    border-color: var(--border);
-    color: var(--text);
-}
-
 .chat-search {
     min-width: 180px;
     max-width: 260px;
@@ -943,6 +919,10 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+#admin-modal {
+    z-index: 901;
 }
 
 .modal-box {

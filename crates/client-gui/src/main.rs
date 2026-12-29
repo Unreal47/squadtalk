@@ -363,6 +363,8 @@ struct GuiSnapshot {
     server_update_installed: bool,
     server_update_message: String,
     admin_confirm_expires_at_ms: u64,
+    admin_confirm_operation: String,
+    admin_confirm_seq: u64,
     chat_version: u64,
     logs: Vec<LogEntryDto>,
     last_error: Option<String>,
@@ -734,6 +736,8 @@ fn connect(
                     let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                     if s.session_id == session_id {
                         s.admin_confirm_expires_at_ms = expires_at_ms;
+                        s.admin_confirm_operation = operation.clone();
+                        s.admin_confirm_seq += 1;
                         push_log(
                             &mut s,
                             &seq_ref,
@@ -1114,10 +1118,9 @@ fn set_deafen(deafened: bool, app: AppHandle, state: State<'_, AppState>) -> Res
 fn switch_room(
     room_id: u16,
     password: Option<String>,
-    invite_code: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::SwitchRoom { room_id, password, invite_code })
+    send_cmd(&state, ClientCommand::SwitchRoom { room_id, password, invite_code: None })
 }
 
 #[tauri::command]
@@ -1212,36 +1215,6 @@ fn update_channel(
             parent_id,
         },
     )
-}
-
-#[tauri::command]
-fn create_channel_invite(
-    room_id: u16,
-    max_uses: u16,
-    expires_in_secs: u32,
-    role: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    let role = match role.as_str() {
-        "moderator" => ServerRole::Moderator,
-        "administrator" => ServerRole::Administrator,
-        "owner" => ServerRole::Owner,
-        _ => ServerRole::User,
-    };
-    send_cmd(
-        &state,
-        ClientCommand::CreateChannelInvite {
-            room_id,
-            max_uses,
-            expires_in_secs,
-            role,
-        },
-    )
-}
-
-#[tauri::command]
-fn revoke_channel_invite(code: String, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::RevokeChannelInvite { code })
 }
 
 #[tauri::command]
@@ -1695,21 +1668,6 @@ fn send_chat(
     )
 }
 
-#[tauri::command]
-fn edit_chat(message_id: u64, text: String, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::EditChat { message_id, text })
-}
-
-#[tauri::command]
-fn delete_chat(message_id: u64, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::DeleteChat { message_id })
-}
-
-#[tauri::command]
-fn react_chat(message_id: u64, emoji: String, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::ReactChat { message_id, emoji })
-}
-
 fn toggle_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         if win.is_visible().unwrap_or(false) {
@@ -1943,8 +1901,6 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             delete_channel,
             update_channel_permissions,
             update_channel,
-            create_channel_invite,
-            revoke_channel_invite,
             kick_user,
             ban_user,
             unban_identity,
@@ -1967,9 +1923,6 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             p2p_leave,
             open_external_url,
             send_chat,
-            edit_chat,
-            delete_chat,
-            react_chat,
             poke_user
         ])
         .run(tauri::generate_context!())

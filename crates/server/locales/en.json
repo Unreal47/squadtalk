@@ -47,6 +47,7 @@
   "err.pw_locked": "Too many wrong passwords — please wait 60s.",
   "err.wrong_password": "Incorrect channel password.",
   "err.channel_not_found": "Selected channel does not exist.",
+  "err.channel_invites_removed": "Channel invitation codes are no longer supported.",
   "err.channel_full": "Channel is full.",
   "err.admin_create_ch": "Only an administrator can create channels.",
   "err.channel_limit": "Server channel limit reached.",

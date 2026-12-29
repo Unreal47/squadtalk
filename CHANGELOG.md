@@ -4,6 +4,15 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.2] - 2026-12-29
+- **Administration fixes:**
+  - Fixed owner role detection and wait for server confirmation before applying protected actions.
+  - Fixed opening channel editing and permissions and added a warning before removing a channel password.
+- **Simplified channels and chat:**
+  - Removed channel invitation codes; channel entry uses permissions and passwords. P2P codes are unchanged.
+  - Removed reaction, edit and delete controls from the chat UI; older clients remain supported.
+  - Changed the short deafened status label to “sound off”.
+
 ## [0.5.1] - 2026-12-29
 - **Localization fix:**
   - Restored English as the default UI language.
