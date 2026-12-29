@@ -46,7 +46,7 @@
                     <span id="admin-btn-label" data-i18n="topbar.admin">Admin</span>
                 </button>
 
-                <button id="mute-btn" class="toggle-btn" type="button" data-i18n-title="topbar.muteTitle" title="Wycisz / włącz mikrofon">
+                <button id="mute-btn" class="toggle-btn" type="button" title="Wycisz mikrofon" aria-pressed="false">
                     <svg class="icon-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                         <rect x="9" y="3" width="6" height="11" rx="3" />
                         <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
@@ -55,10 +55,10 @@
                         <rect x="9" y="3" width="6" height="11" rx="3" />
                         <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M3 3l18 18" />
                     </svg>
-                    <span data-i18n="topbar.mic">Mikrofon</span>
+                    <span id="mute-btn-label">Wycisz mikrofon</span>
                 </button>
 
-                <button id="deafen-btn" class="toggle-btn" type="button" data-i18n-title="topbar.deafenTitle" title="Wycisz / włącz dźwięk">
+                <button id="deafen-btn" class="toggle-btn" type="button" title="Wycisz dźwięk" aria-pressed="false">
                     <svg class="icon-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                         <path d="M4 13a8 8 0 0 1 16 0" />
                         <rect x="3" y="13" width="4" height="7" rx="1.5" />
@@ -70,7 +70,7 @@
                         <rect x="17" y="13" width="4" height="7" rx="1.5" />
                         <path d="M3 3l18 18" />
                     </svg>
-                    <span data-i18n="topbar.sound">Dźwięk</span>
+                    <span id="deafen-btn-label">Wycisz dźwięk</span>
                 </button>
 
                 <span id="e2ee-badge" class="hidden" data-i18n-title="p2p.badgeTitle" title="Szyfrowanie End-to-End (X25519 + ChaCha20-Poly1305)" style="font-size:11px;padding:2px 7px;border-radius:999px;background:rgba(46,204,113,0.16);color:#2ecc71;border:1px solid rgba(46,204,113,0.4);font-weight:600;">🔒 E2EE</span>

@@ -236,7 +236,9 @@ const els = {
     adminBtn: document.getElementById("admin-btn"),
     adminBtnLabel: document.getElementById("admin-btn-label"),
     muteBtn: document.getElementById("mute-btn"),
+    muteBtnLabel: document.getElementById("mute-btn-label"),
     deafenBtn: document.getElementById("deafen-btn"),
+    deafenBtnLabel: document.getElementById("deafen-btn-label"),
     settingsBtn: document.getElementById("settings-btn"),
     favList: document.getElementById("fav-list"),
     newChannelBtn: document.getElementById("new-channel-btn"),
@@ -960,6 +962,14 @@ function renderTopbar() {
 
     els.muteBtn.classList.toggle("active", state.muted);
     els.deafenBtn.classList.toggle("active", state.deafened);
+    els.muteBtn.setAttribute("aria-pressed", String(state.muted));
+    els.deafenBtn.setAttribute("aria-pressed", String(state.deafened));
+    els.muteBtnLabel.textContent = state.muted ? t("topbar.unmute") : t("topbar.mute");
+    els.deafenBtnLabel.textContent = state.deafened ? t("topbar.undeafen") : t("topbar.deafen");
+    els.muteBtn.title = state.muted ? t("topbar.unmuteTitle") : t("topbar.muteTitle");
+    els.deafenBtn.title = state.deafened ? t("topbar.undeafenTitle") : t("topbar.deafenTitle");
+    els.muteBtn.setAttribute("aria-label", els.muteBtn.title);
+    els.deafenBtn.setAttribute("aria-label", els.deafenBtn.title);
     els.newChannelBtn.classList.toggle("hidden", !state.connected || !state.isAdmin);
     els.treePill.textContent = state.connected ? t("tree.online") : t("tree.offline");
     els.treePill.className = state.connected ? "pill pill-on" : "pill pill-off";

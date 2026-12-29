@@ -2,6 +2,11 @@
 
 All notable changes to SquadTalk are documented in this file.
 
+## [0.4.187] - 2026-12-29
+- **Top-bar audio controls:**
+  - Added visible action labels for muting/unmuting the microphone and deafening/undeafening incoming audio.
+  - Added translated labels and tooltips, plus dynamic `aria-pressed` and `aria-label` states for accessibility.
+
 ## [0.4.186] - 2026-12-29
 - **Language selection fix:**
   - Exported `getAvailableLangs()` in the i18n API so the Settings language dropdown can populate built-in languages.
