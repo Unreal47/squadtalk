@@ -8,7 +8,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 
 ## Why SquadTalk
 
-* **Fast room entry:** Join relay-backed rooms quickly without wrestling with heavy menus. *(Note: P2P mode is currently in **alpha**, and the **relay-to-P2P bridge is still WIP**.)*
+* **Fast room entry:** Join relay-backed rooms quickly without wrestling with heavy menus.
 * **Focused settings & audio:** A wide, near-fullscreen settings view inside the main window with a 2-column audio layout and an uncluttered status bar.
 * **System tray ergonomics:** Quick mute and deafen toggles right from the tray so you stay in control during matches or calls.
 * **Deliberate update flow:** Manual update checks and release-driven upgrades keep background network surprises out of your session.
