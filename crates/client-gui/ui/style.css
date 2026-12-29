@@ -246,6 +246,17 @@ html, body {
         border-color: var(--accent);
     }
 
+.fav-chip.auto-connect {
+    border-color: var(--accent);
+}
+
+.fav-menu {
+    margin-left: 2px;
+    color: var(--text-dim);
+    font-size: 16px;
+    line-height: 1;
+}
+
 .fav-del {
     background: none;
     border: none;
@@ -257,6 +268,19 @@ html, body {
     .fav-del:hover {
         color: var(--danger);
     }
+
+.fav-auto {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 11px;
+}
+
+.fav-auto.active {
+    color: var(--accent);
+}
 
 /* ===== Workspace ===== */
 .workspace {
@@ -662,6 +686,86 @@ html, body {
     line-height: 1.4;
 }
 
+.chat-edited {
+    color: var(--text-dim);
+    font-size: 10.5px;
+}
+
+.chat-deleted {
+    color: var(--text-dim);
+    font-style: italic;
+}
+
+.chat-actions,
+.chat-reactions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.chat-actions button,
+.chat-reactions button {
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 2px 5px;
+}
+
+.chat-actions button:hover,
+.chat-reactions button:hover {
+    border-color: var(--border);
+    color: var(--text);
+}
+
+.chat-search {
+    min-width: 180px;
+    max-width: 260px;
+    height: 26px;
+    margin-left: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    padding: 4px 8px;
+    font-size: 11.5px;
+}
+
+.social-modal-box {
+    width: min(520px, calc(100vw - 32px));
+}
+
+.social-modal-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.social-modal-body h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+}
+
+.social-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.social-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 36px;
+    padding: 5px 7px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+}
+
 .chat-img {
     max-width: 240px;
     max-height: 160px;
@@ -879,6 +983,86 @@ html, body {
     border-top: 1px solid var(--border);
 }
 
+.favorite-modal-foot {
+    align-items: center;
+}
+
+.favorite-modal-foot .modal-foot-spacer {
+    flex: 1;
+}
+
+.permission-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 12px;
+}
+
+.permission-grid label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.modal-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.admin-panel-box {
+    width: min(720px, calc(100vw - 32px));
+}
+
+.admin-panel-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+.admin-audit-section {
+    grid-column: 1 / -1;
+}
+
+.admin-panel-section h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+}
+
+.admin-role-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 330px;
+    overflow-y: auto;
+}
+
+.admin-role-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 38px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+}
+
+.admin-role-row select {
+    min-width: 150px;
+    padding: 5px 7px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+}
+
 .modal-field {
     display: flex;
     flex-direction: column;
@@ -890,6 +1074,8 @@ html, body {
     .modal-field input[type="text"],
     .modal-field input[type="password"],
     .modal-field input[type="number"],
+    .modal-field textarea,
+    .modal-field select,
     .ts-select {
         background: var(--panel);
         border: 1px solid var(--border);

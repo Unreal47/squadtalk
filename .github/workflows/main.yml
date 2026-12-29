@@ -63,17 +63,60 @@ jobs:
       - name: Package server and sha256
         env:
           TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+          UPDATE_SIGNING_KEY: ${{ secrets.SQUADTALK_UPDATE_SIGNING_KEY }}
         shell: bash
         run: |
           set -euo pipefail
+          test -n "$UPDATE_SIGNING_KEY" || (echo "Missing SQUADTALK_UPDATE_SIGNING_KEY secret" >&2; exit 1)
           TAG="v${TAG_NAME#v}"
           mkdir -p dist
           OUT="squadtalk-server-${TAG}-linux-amd64"
           cp target/release/squadtalk-server "dist/${OUT}"
           (cd dist && sha256sum "${OUT}" > "${OUT}.sha256")
+          printf '%s' "$UPDATE_SIGNING_KEY" > .update-signing-key
+          cargo run --release -p server --bin update_signer -- --seed-file .update-signing-key --file "dist/${OUT}" --output "dist/${OUT}.sig"
+          rm -f .update-signing-key
       - uses: actions/upload-artifact@v4
         with:
           name: server-linux
+          path: dist/*
+
+  build-windows-server:
+    needs: verify-version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build server
+        run: cargo build --release -p server
+      - name: Package server and sha256
+        env:
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+          UPDATE_SIGNING_KEY: ${{ secrets.SQUADTALK_UPDATE_SIGNING_KEY }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_KEY)) {
+            throw "Missing SQUADTALK_UPDATE_SIGNING_KEY secret"
+          }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $tag = "v" + ($env:TAG_NAME -replace '^v', '')
+          $src = "target\release\squadtalk-server.exe"
+          if (-not (Test-Path $src)) { $src = "target\release\server.exe" }
+          if (-not (Test-Path $src)) { throw "Missing Windows server binary" }
+          $out = "dist\squadtalk-server-$tag-windows-x64.exe"
+          Copy-Item $src $out -Force
+          $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path $out -Leaf)" | Out-File -FilePath "$out.sha256" -Encoding ascii -NoNewline
+          $sigOut = "$out.sig"
+          $seedFile = ".update-signing-key"
+          [IO.File]::WriteAllText($seedFile, $env:UPDATE_SIGNING_KEY, [Text.Encoding]::ASCII)
+          cargo run --release -p server --bin update_signer -- --seed-file $seedFile --file $out --output $sigOut
+          Remove-Item $seedFile -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-windows
           path: dist/*
 
   build-windows-client:
@@ -138,6 +181,7 @@ jobs:
   publish-release:
     needs:
       - build-linux-server
+      - build-windows-server
       - build-windows-client
     runs-on: ubuntu-latest
     steps:

@@ -4,6 +4,24 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.0] - 2026-12-29
+- **Server administration:**
+  - Added Owner, Administrator, Moderator and User roles.
+  - Added granular channel permissions, subchannels and channel-specific settings.
+  - Added moderation actions, timeout, warnings and role-based audit events.
+- **Favorites and connections:**
+  - Added startup connection for a selected favorite server.
+  - Added per-server nickname, password and TLS pinning settings.
+- **Channels and chat:**
+  - Added channel editing, parent channels and limited/expiring invitations.
+  - Added chat reactions, editing, deletion and history search.
+- **Reliability:**
+  - Added RTT/loss reporting and automatic reconnect with channel restoration.
+- **Security and updates:**
+  - Added re-confirmation for critical Owner actions.
+  - Added Linux and Windows server update assets, SHA-256 verification and Ed25519 signatures.
+  - Added local profiles, friends and blocked-user lists.
+
 ## [0.4.188] - 2026-12-29
 - **Audio control wording:**
   - Replaced “Deafen / Undeafen” with clearer “Sound off / Sound on” labels in the top bar.

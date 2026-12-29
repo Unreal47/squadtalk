@@ -3,7 +3,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
 use bytes::Bytes;
@@ -323,23 +323,61 @@ pub enum ClientCommand {
     ClaimAdmin {
         token: String,
     },
+    ConfirmAdmin {
+        token: String,
+        operation: String,
+    },
+    SetUserRole {
+        target_user_id: u32,
+        role: protocol::ServerRole,
+    },
+    RotateAdminToken,
+    CheckServerUpdate,
+    ApplyServerUpdate,
     SetMute(bool),
     SetDeafen(bool),
     SetMicTest(bool),
+    Ping,
     UpdateAudioSettings(AudioSettings),
     PlaySfx(SfxKind),
     SwitchRoom {
         room_id: u16,
         password: Option<String>,
+        invite_code: Option<String>,
     },
     CreateChannel {
         name: String,
         desc: String,
         password: Option<String>,
         max_users: u16,
+        min_role: protocol::ServerRole,
+        parent_id: Option<u16>,
+        permissions: protocol::ChannelPermissions,
     },
     DeleteChannel {
         room_id: u16,
+    },
+    UpdateChannelPermissions {
+        room_id: u16,
+        permissions: protocol::ChannelPermissions,
+    },
+    UpdateChannel {
+        room_id: u16,
+        name: String,
+        desc: String,
+        password: Option<String>,
+        max_users: u16,
+        min_role: protocol::ServerRole,
+        parent_id: Option<u16>,
+    },
+    CreateChannelInvite {
+        room_id: u16,
+        max_uses: u16,
+        expires_in_secs: u32,
+        role: protocol::ServerRole,
+    },
+    RevokeChannelInvite {
+        code: String,
     },
     KickUser {
         target_user_id: u32,
@@ -347,6 +385,28 @@ pub enum ClientCommand {
     },
     BanUser {
         target_user_id: u32,
+        reason: Option<String>,
+    },
+    UnbanIdentity {
+        identity_id: String,
+    },
+    WarnUser {
+        target_user_id: u32,
+        reason: String,
+    },
+    TimeoutUser {
+        target_user_id: u32,
+        duration_secs: u32,
+        reason: String,
+    },
+    SetUserMuted {
+        target_user_id: u32,
+        muted: bool,
+        reason: Option<String>,
+    },
+    SetUserDeafened {
+        target_user_id: u32,
+        deafened: bool,
         reason: Option<String>,
     },
     MoveUser {
@@ -362,6 +422,17 @@ pub enum ClientCommand {
         text: String,
         image_data_url: Option<String>,
         image_name: Option<String>,
+    },
+    EditChat {
+        message_id: u64,
+        text: String,
+    },
+    DeleteChat {
+        message_id: u64,
+    },
+    ReactChat {
+        message_id: u64,
+        emoji: String,
     },
     PokeUser {
         target_user_id: u32,
@@ -414,6 +485,21 @@ pub enum ClientEvent {
         mic_level: f32,
         mic_speaking: bool,
         peers: Vec<PeerAudioLevel>,
+    },
+    Quality {
+        rtt_ms: u32,
+        packet_loss_pct: f32,
+    },
+    AdminConfirmed {
+        expires_at_ms: u64,
+        operation: String,
+    },
+    ServerUpdate {
+        current_version: String,
+        latest_version: String,
+        has_update: bool,
+        installed: bool,
+        message: String,
     },
     Error(String),
     Disconnected {
@@ -943,6 +1029,11 @@ pub async fn run_voice_session(
     let mut seq: u32 = 0;
     let mut timestamp: u32 = 0;
     let mut ui_tick: u32 = 0;
+    let mut ping_nonce: u64 = 0;
+    let mut quality_rtt_ms: u32 = 0;
+    let mut quality_last_seq: u32 = 0;
+    let mut quality_packets_received: u32 = 0;
+    let mut quality_packets_expected: u32 = 0;
     let mut latest_mic_level: f32 = 0.0;
     let mut tx_hold_frames: u8 = 0;
     let mut sfx_gain_current: f32 = if audio.sfx_enabled { audio.sfx_volume } else { 0.0 };
@@ -981,6 +1072,24 @@ pub async fn run_voice_session(
                     ClientCommand::ClaimAdmin { token } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::ClaimAdmin { token });
                     }
+                    ClientCommand::ConfirmAdmin { token, operation } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::ConfirmAdmin { token, operation });
+                    }
+                    ClientCommand::SetUserRole { target_user_id, role } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SetUserRole {
+                            target_user_id,
+                            role,
+                        });
+                    }
+                    ClientCommand::RotateAdminToken => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::RotateAdminToken);
+                    }
+                    ClientCommand::CheckServerUpdate => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::CheckServerUpdate);
+                    }
+                    ClientCommand::ApplyServerUpdate => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::ApplyServerUpdate);
+                    }
                     ClientCommand::SetMute(val) => {
                         muted = val;
                         if muted {
@@ -996,6 +1105,17 @@ pub async fn run_voice_session(
                             tx_hold_frames = 0;
                         }
                         let _ = out_ctrl_tx.send(ClientControlMsg::SetStatus { muted, deafened });
+                    }
+                    ClientCommand::Ping => {
+                        ping_nonce = ping_nonce.wrapping_add(1);
+                        let sent_at_ms = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64;
+                        let _ = out_ctrl_tx.send(ClientControlMsg::Ping {
+                            nonce: ping_nonce,
+                            sent_at_ms,
+                        });
                     }
                     ClientCommand::PlaySfx(kind) => {
                         if audio.sfx_enabled && audio.sfx_volume > 0.0 {
@@ -1071,16 +1191,35 @@ pub async fn run_voice_session(
                             hold_frames: 12,
                         });
                     }
-                    ClientCommand::SwitchRoom { room_id, password } => {
-                        let _ = out_ctrl_tx.send(ClientControlMsg::SwitchRoom { room_id, password });
+                    ClientCommand::SwitchRoom { room_id, password, invite_code } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SwitchRoom { room_id, password, invite_code });
                     }
-                    ClientCommand::CreateChannel { name, desc, password, max_users } => {
+                    ClientCommand::CreateChannel { name, desc, password, max_users, min_role, parent_id, permissions } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::CreateChannel {
-                            name, desc, password, max_users,
+                            name, desc, password, max_users, min_role, parent_id, permissions,
                         });
                     }
                     ClientCommand::DeleteChannel { room_id } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::DeleteChannel { room_id });
+                    }
+                    ClientCommand::UpdateChannelPermissions { room_id, permissions } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::UpdateChannelPermissions {
+                            room_id,
+                            permissions,
+                        });
+                    }
+                    ClientCommand::UpdateChannel { room_id, name, desc, password, max_users, min_role, parent_id } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::UpdateChannel {
+                            room_id, name, desc, password, max_users, min_role, parent_id,
+                        });
+                    }
+                    ClientCommand::CreateChannelInvite { room_id, max_uses, expires_in_secs, role } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::CreateChannelInvite {
+                            room_id, max_uses, expires_in_secs, role,
+                        });
+                    }
+                    ClientCommand::RevokeChannelInvite { code } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::RevokeChannelInvite { code });
                     }
                     ClientCommand::KickUser { target_user_id, reason } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::KickUser {
@@ -1093,6 +1232,21 @@ pub async fn run_voice_session(
                             target_user_id,
                             reason,
                         });
+                    }
+                    ClientCommand::UnbanIdentity { identity_id } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::UnbanIdentity { identity_id });
+                    }
+                    ClientCommand::WarnUser { target_user_id, reason } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::WarnUser { target_user_id, reason });
+                    }
+                    ClientCommand::TimeoutUser { target_user_id, duration_secs, reason } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::TimeoutUser { target_user_id, duration_secs, reason });
+                    }
+                    ClientCommand::SetUserMuted { target_user_id, muted, reason } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SetUserMuted { target_user_id, muted, reason });
+                    }
+                    ClientCommand::SetUserDeafened { target_user_id, deafened, reason } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SetUserDeafened { target_user_id, deafened, reason });
                     }
                     ClientCommand::MoveUser { target_user_id, room_id } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::MoveUser {
@@ -1112,6 +1266,15 @@ pub async fn run_voice_session(
                             scope, text, image_data_url, image_name,
                         });
                     }
+                    ClientCommand::EditChat { message_id, text } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::EditChat { message_id, text });
+                    }
+                    ClientCommand::DeleteChat { message_id } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::DeleteChat { message_id });
+                    }
+                    ClientCommand::ReactChat { message_id, emoji } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::ReactChat { message_id, emoji });
+                    }
                     ClientCommand::PokeUser { target_user_id, message } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::PokeUser {
                             target_user_id, message,
@@ -1129,8 +1292,44 @@ pub async fn run_voice_session(
                     ServerControlMsg::Poked { from_user_id, from_nick, message } => {
                         let _ = event_tx.send(ClientEvent::Poked { from_user_id, from_nick, message });
                     }
+                    ServerControlMsg::Pong { nonce, sent_at_ms } => {
+                        let now_ms = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64;
+                        if nonce == ping_nonce {
+                            quality_rtt_ms = now_ms.saturating_sub(sent_at_ms).min(u32::MAX as u64) as u32;
+                        }
+                    }
+                    ServerControlMsg::AdminSessionConfirmed { expires_at_ms, operation } => {
+                        let _ = event_tx.send(ClientEvent::AdminConfirmed {
+                            expires_at_ms,
+                            operation,
+                        });
+                    }
+                    ServerControlMsg::ServerUpdateStatus {
+                        current_version,
+                        latest_version,
+                        has_update,
+                        installed,
+                        message,
+                    } => {
+                        let _ = event_tx.send(ClientEvent::ServerUpdate {
+                            current_version,
+                            latest_version,
+                            has_update,
+                            installed,
+                            message,
+                        });
+                    }
                     ServerControlMsg::StateUpdated { channels, users } => {
                         let _ = event_tx.send(ClientEvent::StateUpdated { channels, users });
+                    }
+                    ServerControlMsg::ChannelInviteCreated { invite } => {
+                        let _ = event_tx.send(ClientEvent::Notice(format!(
+                            "Channel invite: {}",
+                            invite.code
+                        )));
                     }
                     ServerControlMsg::JoinedRoom { room_id, history } => {
                         current_room = room_id;
@@ -1149,6 +1348,13 @@ pub async fn run_voice_session(
                         let _ = event_tx.send(ClientEvent::Error(msg.clone()));
                         disconnect_reason = msg;
                         break;
+                    }
+                    ServerControlMsg::ForcedStatus { muted: forced_muted, deafened: forced_deafened, reason } => {
+                        muted = forced_muted;
+                        deafened = forced_deafened;
+                        if let Some(reason) = reason {
+                            let _ = event_tx.send(ClientEvent::Notice(format!("Moderator action: {reason}")));
+                        }
                     }
                     ServerControlMsg::Error { message } => {
                         let _ = event_tx.send(ClientEvent::Error(message));
@@ -1169,6 +1375,16 @@ pub async fn run_voice_session(
                 {
                     continue;
                 }
+                if quality_packets_received == 0 {
+                    quality_last_seq = header.seq;
+                } else {
+                    let received_delta = header.seq.wrapping_sub(quality_last_seq);
+                    if received_delta != 0 && received_delta < 1000 {
+                        quality_packets_expected = quality_packets_expected.saturating_add(received_delta);
+                    }
+                    quality_last_seq = header.seq;
+                }
+                quality_packets_received = quality_packets_received.saturating_add(1);
                 match peers.entry(header.sender_id) {
                     Entry::Occupied(mut e) => {
                         let peer = e.get_mut();
@@ -1193,6 +1409,28 @@ pub async fn run_voice_session(
                 }
             }
             _ = tick.tick() => {
+                    ui_tick = ui_tick.wrapping_add(1);
+                    if ui_tick % 50 == 0 {
+                        ping_nonce = ping_nonce.wrapping_add(1);
+                        let sent_at_ms = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64;
+                        let _ = out_ctrl_tx.send(ClientControlMsg::Ping {
+                            nonce: ping_nonce,
+                            sent_at_ms,
+                        });
+                        let lost = quality_packets_expected.saturating_sub(quality_packets_received);
+                        let loss_pct = if quality_packets_expected > 0 {
+                            (lost as f32 / quality_packets_expected as f32 * 100.0).clamp(0.0, 100.0)
+                        } else {
+                            0.0
+                        };
+                        let _ = event_tx.send(ClientEvent::Quality {
+                            rtt_ms: quality_rtt_ms,
+                            packet_loss_pct: loss_pct,
+                        });
+                    }
                 let ptt_down = audio.ptt_enabled && is_ptt_key_pressed(audio.ptt_vkey);
                 let mute_down = audio.mute_vkey != 0 && is_ptt_key_pressed(audio.mute_vkey);
                 let deafen_down = audio.deafen_vkey != 0 && is_ptt_key_pressed(audio.deafen_vkey);

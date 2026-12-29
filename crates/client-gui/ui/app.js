@@ -18,6 +18,9 @@ function linkifyChatText(rawText) {
 const invoke = window.__TAURI__?.core?.invoke;
 const FAV_KEY = "va_favorites_v1";
 const AUDIO_KEY = "va_audio_settings_v1";
+const PROFILE_KEY = "va_profile_v1";
+const FRIENDS_KEY = "va_friends_v1";
+const BLOCKED_KEY = "va_blocked_v1";
 
 
 window.addEventListener("squad:lang-changed", () => {
@@ -28,6 +31,19 @@ window.addEventListener("squad:lang-changed", () => {
     renderTree(true);
     renderDetails(true);
     renderBottom();
+
+    const autoFavorite = state.favorites.find((fav) => fav.autoConnect);
+    if (autoFavorite && invoke) {
+        els.serverInput.value = autoFavorite.addr;
+        els.nickInput.value = autoFavorite.nick || els.nickInput.value;
+        if (els.serverPasswordInput) {
+            els.serverPasswordInput.value = autoFavorite.password || "";
+        }
+        if (els.savePasswordChk) {
+            els.savePasswordChk.checked = Boolean(autoFavorite.password);
+        }
+        setTimeout(() => doConnect(autoFavorite.fingerprint || null), 250);
+    }
     if (!els.settingsModal.classList.contains("hidden")) syncSettingsUi();
 });
 const AVATAR_KEY = "va_self_avatar_v1";
@@ -181,6 +197,28 @@ function loadAudioSettings() {
     }
 }
 
+function loadLocalList(key) {
+    try {
+        const raw = JSON.parse(localStorage.getItem(key) || "[]");
+        return Array.isArray(raw) ? raw : [];
+    } catch {
+        return [];
+    }
+}
+
+function loadProfile() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}");
+        return {
+            name: typeof raw.name === "string" ? raw.name : "",
+            status: typeof raw.status === "string" ? raw.status : "online",
+            bio: typeof raw.bio === "string" ? raw.bio : "",
+        };
+    } catch {
+        return { name: "", status: "online", bio: "" };
+    }
+}
+
 const state = {
     connected: false,
     connecting: false,
@@ -193,6 +231,7 @@ const state = {
     userId: 0,
     identityId: "",
     isAdmin: false,
+    role: "user",
     roomId: 1,
     muted: false,
     deafened: false,
@@ -211,6 +250,26 @@ const state = {
     serverMessages: [],
     channelMessages: [],
     favorites: loadFavorites(),
+    pendingFavoriteAddr: "",
+    pendingPermissionChannelId: null,
+    pendingChannelEditId: null,
+    chatSearch: "",
+    autoReconnect: localStorage.getItem("va_auto_reconnect_v1") !== "false",
+    reconnectTimer: null,
+    rttMs: 0,
+    packetLossPct: 0,
+    reconnectRoomId: null,
+    pendingAdminConfirmOperation: "",
+    pendingAdminConfirmAction: null,
+    adminConfirmedUntilMs: 0,
+    serverUpdateCurrent: "",
+    serverUpdateLatest: "",
+    serverUpdateAvailable: false,
+    serverUpdateInstalled: false,
+    serverUpdateMessage: "",
+    profile: loadProfile(),
+    friends: loadLocalList(FRIENDS_KEY),
+    blocked: loadLocalList(BLOCKED_KEY),
     audio: loadAudioSettings(),
     capturingPtt: false,
     micTestEnabled: false,
@@ -261,6 +320,7 @@ const els = {
     fileInput: document.getElementById("image-file-input"),
     attachBtn: document.getElementById("attach-btn"),
     chatInput: document.getElementById("chat-input"),
+    chatSearchInput: document.getElementById("chat-search-input"),
     statusDot: document.getElementById("status-dot"),
     statusText: document.getElementById("status-text"),
     errorChip: document.getElementById("error-chip"),
@@ -295,27 +355,60 @@ const els = {
     recordPttBtn: document.getElementById("record-ptt-btn"),
     setSfxEnabled: document.getElementById("set-sfx-enabled"),
     setSfxChannelOnly: document.getElementById("set-sfx-channel-only"),
+    setAutoReconnect: document.getElementById("set-auto-reconnect"),
     setSfxVol: document.getElementById("set-sfx-vol"),
     setSfxVolVal: document.getElementById("set-sfx-vol-val"),
     resetAudioBtn: document.getElementById("reset-audio-btn"),
     adminModal: document.getElementById("admin-modal"),
     adminForm: document.getElementById("admin-form"),
     adminTokenInput: document.getElementById("admin-token-input"),
+    adminPanelModal: document.getElementById("admin-panel-modal"),
+    adminUserRoleList: document.getElementById("admin-user-role-list"),
+    adminChannelRoleList: document.getElementById("admin-channel-role-list"),
+    adminAuditList: document.getElementById("admin-audit-list"),
+    adminPanelNewChannel: document.getElementById("admin-panel-new-channel"),
+    rotateAdminTokenBtn: document.getElementById("rotate-admin-token-btn"),
+    checkServerUpdateBtn: document.getElementById("check-server-update-btn"),
+    serverUpdateStatus: document.getElementById("server-update-status"),
     kickModal: document.getElementById("kick-modal"),
     kickForm: document.getElementById("kick-form"),
     kickTitle: document.getElementById("kick-modal-title"),
     kickReasonInput: document.getElementById("kick-reason-input"),
     kickSubmitBtn: document.querySelector("#kick-form button[type='submit']"),
+    favoriteModal: document.getElementById("favorite-modal"),
+    favoriteForm: document.getElementById("favorite-form"),
+    favoriteAddress: document.getElementById("favorite-address-input"),
+    favoriteNick: document.getElementById("favorite-nick-input"),
+    favoritePassword: document.getElementById("favorite-password-input"),
+    favoriteAuto: document.getElementById("favorite-auto-input"),
+    favoriteRemove: document.getElementById("favorite-remove-btn"),
     channelModal: document.getElementById("channel-modal"),
     channelForm: document.getElementById("channel-form"),
     chName: document.getElementById("ch-name-input"),
     chDesc: document.getElementById("ch-desc-input"),
     chPass: document.getElementById("ch-pass-input"),
     chLimit: document.getElementById("ch-limit-input"),
+    chRole: document.getElementById("ch-role-input"),
+    chParent: document.getElementById("ch-parent-input"),
+    permCanJoin: document.getElementById("perm-can-join"),
+    permCanSpeak: document.getElementById("perm-can-speak"),
+    permCanChat: document.getElementById("perm-can-chat"),
+    permCanMute: document.getElementById("perm-can-mute"),
+    permCanMove: document.getElementById("perm-can-move"),
+    permCanManage: document.getElementById("perm-can-manage"),
     pwModal: document.getElementById("password-modal"),
     pwForm: document.getElementById("password-form"),
     pwTitle: document.getElementById("pw-modal-title"),
     pwInput: document.getElementById("pw-input"),
+    inviteCodeInput: document.getElementById("invite-code-input"),
+    profileModal: document.getElementById("profile-modal"),
+    profileForm: document.getElementById("profile-form"),
+    profileName: document.getElementById("profile-name-input"),
+    profileStatus: document.getElementById("profile-status-input"),
+    profileBio: document.getElementById("profile-bio-input"),
+    socialModal: document.getElementById("social-modal"),
+    friendsList: document.getElementById("friends-list"),
+    blockedList: document.getElementById("blocked-list"),
     lightbox: document.getElementById("lightbox"),
     lightboxImg: document.getElementById("lightbox-img"),
 };
@@ -417,6 +510,7 @@ function syncSettingsUi() {
 
     els.setSfxEnabled.checked = Boolean(a.sfxEnabled);
     els.setSfxChannelOnly.checked = Boolean(a.sfxScopeChannelOnly);
+    els.setAutoReconnect.checked = state.autoReconnect;
     els.setSfxVol.value = String(sfxPct);
     els.setSfxVolVal.textContent = `${sfxPct}%`;
 
@@ -519,6 +613,14 @@ function setMicTest(enabled) {
 function openSettingsModal() {
     hideContextMenu();
     syncSettingsUi();
+    if (state.autoReconnect && els.serverInput.value.trim()) {
+        if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+        pushLocalLog("info", "Utracono połączenie — ponowne łączenie za 3 sekundy…");
+        state.reconnectTimer = setTimeout(() => {
+            state.reconnectTimer = null;
+            doConnect(findFavorite(state.serverAddr)?.fingerprint || null);
+        }, 3000);
+    }
     refreshAudioDevices();
     els.settingsModal.classList.remove("hidden");
 }
@@ -533,6 +635,119 @@ function saveFavorites() {
 function findFavorite(addr) {
     return state.favorites.find((f) => f.addr.toLowerCase() === addr.trim().toLowerCase());
 }
+
+function saveSocialLists() {
+    localStorage.setItem(FRIENDS_KEY, JSON.stringify(state.friends));
+    localStorage.setItem(BLOCKED_KEY, JSON.stringify(state.blocked));
+    renderSocialLists();
+}
+
+function findFriend(identityId) {
+    return state.friends.find((item) => item.identityId === identityId);
+}
+
+function isBlocked(identityId) {
+    return state.blocked.some((item) => item.identityId === identityId);
+}
+
+function addFriend(user) {
+    if (!user?.identityId || findFriend(user.identityId)) return;
+    state.friends.push({
+        identityId: user.identityId,
+        nick: user.nick,
+    });
+    saveSocialLists();
+    pushLocalLog("ok", `Dodano ${user.nick} do znajomych.`);
+}
+
+function unblockIdentity(identityId) {
+    state.blocked = state.blocked.filter((item) => item.identityId !== identityId);
+    saveSocialLists();
+}
+
+function toggleBlocked(user) {
+    if (!user?.identityId) return;
+    if (isBlocked(user.identityId)) {
+        unblockIdentity(user.identityId);
+        pushLocalLog("ok", `Odblokowano ${user.nick}.`);
+    } else {
+        state.blocked.push({
+            identityId: user.identityId,
+            nick: user.nick,
+        });
+        setPeerGain(user.userId, 0);
+        saveSocialLists();
+        pushLocalLog("ok", `Zablokowano ${user.nick} lokalnie.`);
+    }
+}
+
+function openProfileModal() {
+    els.profileName.value = state.profile.name || state.nick;
+    els.profileStatus.value = state.profile.status || "online";
+    els.profileBio.value = state.profile.bio || "";
+    els.profileModal.classList.remove("hidden");
+    els.profileName.focus();
+}
+
+function openSocialModal() {
+    renderSocialLists();
+    els.socialModal.classList.remove("hidden");
+}
+
+function renderSocialLists() {
+    els.friendsList.innerHTML = "";
+    els.blockedList.innerHTML = "";
+
+    const renderRows = (container, items, blocked) => {
+        if (items.length === 0) {
+            const empty = document.createElement("span");
+            empty.className = "muted-label";
+            empty.textContent = "Lista jest pusta.";
+            container.appendChild(empty);
+            return;
+        }
+        for (const item of items) {
+            const row = document.createElement("div");
+            row.className = "social-row";
+            const name = document.createElement("span");
+            name.textContent = item.nick;
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "btn btn-subtle";
+            remove.textContent = blocked ? "Odblokuj" : "Usuń";
+            remove.addEventListener("click", () => {
+                if (blocked) unblockIdentity(item.identityId);
+                else {
+                    state.friends = state.friends.filter((entry) => entry.identityId !== item.identityId);
+                    saveSocialLists();
+                }
+            });
+            row.append(name, remove);
+            container.appendChild(row);
+        }
+    };
+    renderRows(els.friendsList, state.friends, false);
+    renderRows(els.blockedList, state.blocked, true);
+}
+
+els.profileForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    state.profile = {
+        name: els.profileName.value.trim(),
+        status: els.profileStatus.value,
+        bio: els.profileBio.value.trim(),
+    };
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile));
+    if (state.profile.name) {
+        els.nickInput.value = state.profile.name;
+        localStorage.setItem("va_nick_v3", state.profile.name);
+        state.nick = state.profile.name;
+    }
+    els.profileModal.classList.add("hidden");
+    pushLocalLog("ok", "Profil zapisano.");
+    renderTopbar();
+    renderDetails(true);
+});
 
 function toggleCurrentFavorite() {
     const addr = els.serverInput.value.trim();
@@ -551,6 +766,9 @@ function toggleCurrentFavorite() {
         pushLocalLog("ok", t("log.favAdded", { addr }));
     }
     saveFavorites();
+    if (idx < 0) {
+        openFavoriteModal(findFavorite(addr));
+    }
 }
 
 function pinCurrentServer() {
@@ -584,6 +802,9 @@ function renderFavorites() {
     for (const fav of state.favorites) {
         const chip = document.createElement("div");
         chip.className = "fav-chip";
+        chip.classList.toggle("auto-connect", Boolean(fav.autoConnect));
+        chip.setAttribute("role", "button");
+        chip.setAttribute("tabindex", "0");
         chip.title = fav.fingerprint ? `${fav.addr} (${t("fav.tlsPinned")})` : fav.addr;
 
         if (fav.fingerprint) {
@@ -596,35 +817,66 @@ function renderFavorites() {
         const label = document.createElement("span");
         label.textContent = fav.nick ? `${fav.addr} (${fav.nick})` : fav.addr;
         chip.appendChild(label);
+        const menu = document.createElement("span");
+        menu.className = "fav-menu";
+        menu.textContent = "⋯";
+        chip.appendChild(menu);
 
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "fav-del";
-        del.textContent = "×";
-        del.title = t("fav.remove");
-        del.addEventListener("click", (e) => {
-            e.stopPropagation();
-            state.favorites = state.favorites.filter((f) => f.addr !== fav.addr);
-            saveFavorites();
-        });
-        chip.appendChild(del);
-
-        chip.addEventListener("click", () => {
-            if (els.serverPasswordInput) els.serverPasswordInput.value = fav.password || "";
-            if (els.savePasswordChk) els.savePasswordChk.checked = Boolean(fav.password);
-            if (state.connected) {
-                pushLocalLog("info", t("log.disconnectFirst"));
-                return;
+        const open = () => openFavoriteModal(fav);
+        chip.addEventListener("click", open);
+        chip.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                open();
             }
-            els.serverInput.value = fav.addr;
-            if (fav.nick) els.nickInput.value = fav.nick;
-            renderTopbar();
-            doConnect(fav.fingerprint || null);
         });
 
         els.favList.appendChild(chip);
     }
 }
+
+function openFavoriteModal(fav) {
+    state.pendingFavoriteAddr = fav.addr;
+    els.favoriteAddress.value = fav.addr;
+    els.favoriteNick.value = fav.nick || "";
+    els.favoritePassword.value = fav.password || "";
+    els.favoriteAuto.checked = Boolean(fav.autoConnect);
+    els.favoriteModal.classList.remove("hidden");
+    els.favoriteNick.focus();
+}
+
+els.favoriteRemove.addEventListener("click", () => {
+    state.favorites = state.favorites.filter((fav) => fav.addr !== state.pendingFavoriteAddr);
+    state.pendingFavoriteAddr = "";
+    els.favoriteModal.classList.add("hidden");
+    saveFavorites();
+});
+
+els.favoriteForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fav = findFavorite(state.pendingFavoriteAddr);
+    if (!fav) return;
+
+    fav.nick = els.favoriteNick.value.trim();
+    fav.password = els.favoritePassword.value.trim();
+    for (const item of state.favorites) {
+        item.autoConnect = item.addr === fav.addr ? els.favoriteAuto.checked : false;
+    }
+    saveFavorites();
+
+    els.favoriteModal.classList.add("hidden");
+    if (els.serverPasswordInput) els.serverPasswordInput.value = fav.password || "";
+    if (els.savePasswordChk) els.savePasswordChk.checked = Boolean(fav.password);
+    if (els.serverInput) els.serverInput.value = fav.addr;
+    if (els.nickInput) els.nickInput.value = fav.nick || els.nickInput.value;
+
+    if (state.connected) {
+        pushLocalLog("info", t("log.disconnectFirst"));
+        return;
+    }
+    renderTopbar();
+    await doConnect(fav.fingerprint || null);
+});
 
 function pushLocalLog(kind, text) {
     state.logs.push({ time: fmtTime(), kind, text });
@@ -643,18 +895,205 @@ function setPeerGain(userId, gain) {
 }
 
 function openAdminModal() {
-    if (!state.connected || state.isAdmin) return;
+    if (!state.connected) return;
+    if (state.isAdmin) {
+        openAdminPanel();
+        return;
+    }
     els.adminTokenInput.value = "";
     els.adminModal.classList.remove("hidden");
     els.adminTokenInput.focus();
 }
 
-function openChannelModal() {
+function requireAdminConfirmation(operation, action) {
+    const now = Date.now();
+    if (state.role === "owner" && state.adminConfirmedUntilMs > now) {
+        action();
+        return;
+    }
+    state.pendingAdminConfirmOperation = operation;
+    state.pendingAdminConfirmAction = action;
+    els.adminTokenInput.value = "";
+    els.adminModal.classList.remove("hidden");
+    els.adminTokenInput.focus();
+}
+
+function openAdminPanel() {
+    if (els.rotateAdminTokenBtn) els.rotateAdminTokenBtn.disabled = state.role !== "owner";
+    if (els.checkServerUpdateBtn) els.checkServerUpdateBtn.disabled = state.role !== "owner";
+    els.adminUserRoleList.innerHTML = "";
+    for (const user of state.users) {
+        if (user.userId === state.userId) continue;
+        const row = document.createElement("div");
+        row.className = "admin-role-row";
+        const name = document.createElement("span");
+        name.textContent = user.nick;
+        const select = document.createElement("select");
+        for (const role of ["user", "moderator", "administrator"]) {
+            const option = document.createElement("option");
+            option.value = role;
+            option.textContent = role === "user" ? "Użytkownik" : role === "moderator" ? "Moderator" : "Administrator";
+            option.selected = (user.role || (user.isAdmin ? "administrator" : "user")) === role;
+            select.appendChild(option);
+        }
+        if (state.role === "owner") {
+            const ownerOption = document.createElement("option");
+            ownerOption.value = "owner";
+            ownerOption.textContent = "Właściciel";
+            ownerOption.selected = user.role === "owner";
+            select.appendChild(ownerOption);
+        }
+        select.disabled = state.role !== "owner";
+        select.addEventListener("change", () => {
+            if (!window.confirm(`Zmienić rolę użytkownika ${user.nick} na ${select.value}?`)) {
+                openAdminPanel();
+                return;
+            }
+            requireAdminConfirmation(`set_role:${user.identityId}:${select.value}`, () => {
+                invoke?.("set_user_role", { targetUserId: user.userId, role: select.value })
+                    .catch((e) => pushLocalLog("err", String(e)));
+            });
+        });
+        row.append(name, select);
+        els.adminUserRoleList.appendChild(row);
+    }
+
+    els.adminChannelRoleList.innerHTML = "";
+    for (const channel of state.channels) {
+        const row = document.createElement("div");
+        row.className = "admin-role-row";
+        const name = document.createElement("span");
+        name.textContent = channel.parentId ? `↳ ${channel.name}` : channel.name;
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "btn btn-subtle";
+        edit.textContent = "Edycja";
+        edit.addEventListener("click", () => openChannelEditModal(channel));
+        const permissions = document.createElement("button");
+        permissions.type = "button";
+        permissions.className = "btn btn-subtle";
+        permissions.textContent = "Uprawnienia";
+        permissions.addEventListener("click", () => openChannelPermissionsModal(channel));
+        const invite = document.createElement("button");
+        invite.type = "button";
+        invite.className = "btn btn-accent";
+        invite.textContent = "Zaproś";
+        invite.addEventListener("click", () => createChannelInvite(channel));
+        row.append(name, edit, permissions, invite);
+        els.adminChannelRoleList.appendChild(row);
+    }
+    els.adminAuditList.innerHTML = "";
+    const auditHint = document.createElement("span");
+    auditHint.className = "muted-label";
+    auditHint.textContent = "Pełny audyt działań jest zapisywany na serwerze w admin_audit.json.";
+    els.adminAuditList.appendChild(auditHint);
+    els.adminPanelModal.classList.remove("hidden");
+}
+
+function openChannelEditModal(channel) {
+    state.pendingPermissionChannelId = null;
+    state.pendingChannelEditId = channel.id;
+    els.chName.readOnly = false;
+    els.chDesc.readOnly = false;
+    els.chPass.readOnly = false;
+    els.chLimit.readOnly = false;
+    els.chRole.disabled = false;
+    els.chParent.disabled = false;
+    els.chName.value = channel.name;
+    els.chDesc.value = channel.desc || "";
+    els.chPass.value = "";
+    els.chLimit.value = String(channel.maxUsers || 0);
+    els.chRole.value = (channel.minRole || "user").toLower();
+    els.chParent.innerHTML = '<option value="">Bez kategorii</option>';
+    for (const candidate of state.channels) {
+        if (!candidate.parentId && candidate.id !== channel.id) {
+            const option = document.createElement("option");
+            option.value = String(candidate.id);
+            option.textContent = candidate.name;
+            els.chParent.appendChild(option);
+        }
+    }
+    els.chParent.value = channel.parentId ? String(channel.parentId) : "";
+    els.adminPanelModal.classList.add("hidden");
+    els.channelModal.classList.remove("hidden");
+}
+
+async function createChannelInvite(channel) {
+    const maxUses = Math.max(1, Math.min(100, Number(window.prompt("Limit użyć zaproszenia:", "1")) || 1));
+    const expiresHours = Math.max(0, Number(window.prompt("Ważność zaproszenia w godzinach (0 = bez limitu):", "24")) || 0);
+    try {
+        await invoke?.("create_channel_invite", {
+            roomId: channel.id,
+            maxUses,
+            expiresInSecs: expiresHours * 3600,
+            role: "user",
+        });
+    } catch (err) {
+        pushLocalLog("err", String(err));
+    }
+}
+
+function openChannelPermissionsModal(channel) {
+    state.pendingPermissionChannelId = channel.id;
+    els.chName.value = channel.name;
+    els.chName.readOnly = true;
+    els.chDesc.value = channel.desc || "";
+    els.chDesc.readOnly = true;
+    els.chPass.value = "";
+    els.chPass.readOnly = true;
+    els.chLimit.value = String(channel.maxUsers || 0);
+    els.chLimit.readOnly = true;
+    els.chRole.value = (channel.minRole || "user").toLower();
+    els.chRole.disabled = true;
+    els.chParent.disabled = true;
+    const permissions = channel.permissions || {
+        canJoin: true,
+        canSpeak: true,
+        canChat: true,
+        canMute: false,
+        canMove: false,
+        canManage: false,
+    };
+    els.permCanJoin.checked = permissions.canJoin;
+    els.permCanSpeak.checked = permissions.canSpeak;
+    els.permCanChat.checked = permissions.canChat;
+    els.permCanMute.checked = permissions.canMute;
+    els.permCanMove.checked = permissions.canMove;
+    els.permCanManage.checked = permissions.canManage;
+    els.adminPanelModal.classList.add("hidden");
+    els.channelModal.classList.remove("hidden");
+}
+
+function openChannelModal(parentId = null) {
     if (!state.connected || !state.isAdmin) return;
+    state.pendingPermissionChannelId = null;
+    state.pendingChannelEditId = null;
+    els.chName.readOnly = false;
+    els.chDesc.readOnly = false;
+    els.chPass.readOnly = false;
+    els.chLimit.readOnly = false;
+    els.chRole.disabled = false;
+    els.chParent.disabled = false;
     els.chName.value = "";
     els.chDesc.value = "";
     els.chPass.value = "";
     els.chLimit.value = "0";
+    els.chRole.value = "user";
+    els.chParent.innerHTML = '<option value="">Bez kategorii</option>';
+    for (const channel of state.channels) {
+        if (channel.parentId) continue;
+        const option = document.createElement("option");
+        option.value = String(channel.id);
+        option.textContent = channel.name;
+        els.chParent.appendChild(option);
+    }
+    els.chParent.value = parentId ? String(parentId) : "";
+    els.permCanJoin.checked = true;
+    els.permCanSpeak.checked = true;
+    els.permCanChat.checked = true;
+    els.permCanMute.checked = false;
+    els.permCanMove.checked = false;
+    els.permCanManage.checked = false;
     els.channelModal.classList.remove("hidden");
     els.chName.focus();
 }
@@ -802,6 +1241,7 @@ function buildContextMenuForRow(kind, id) {
                 items.push({ label: t("ctx.authorizeAdmin"), action: openAdminModal });
             } else {
                 items.push({ sep: true });
+                items.push({ label: "Panel administratora", action: openAdminPanel });
                 items.push({ label: t("ctx.newChannel"), action: openChannelModal });
             }
             items.push({ sep: true });
@@ -829,11 +1269,13 @@ function buildContextMenuForRow(kind, id) {
         if (state.isAdmin) {
             items.push({ sep: true });
             items.push({ label: t("ctx.newChannel"), action: openChannelModal });
+            items.push({ label: "Nowy podkanał", action: () => openChannelModal(ch.id) });
             if (!ch.isDefault) {
                 items.push({
                     label: t("btn.deleteChannel"),
                     danger: true,
                     action: () => {
+                        if (!window.confirm(`Usunąć kanał "${ch.name}"?`)) return;
                         invoke?.("delete_channel", { roomId: ch.id }).catch((e) =>
                             pushLocalLog("err", String(e))
                         );
@@ -850,6 +1292,8 @@ function buildContextMenuForRow(kind, id) {
         const items = [
             { label: state.muted ? t("ctx.unmuteMic") : t("ctx.muteMic"), action: toggleMute },
             { label: state.deafened ? t("ctx.undeafen") : t("ctx.deafen"), action: toggleDeafen },
+            { label: "Edytuj profil", action: openProfileModal },
+            { label: "Znajomi i blokady", action: openSocialModal },
             { label: t("ctx.audioSettings"), action: openSettingsModal },
         ];
         if (!state.isAdmin) {
@@ -864,15 +1308,63 @@ function buildContextMenuForRow(kind, id) {
         if (!u) return null;
         const currentGain = state.savedGains.get(u.userId) ?? 1.0;
         const items = [
-            { label: t("ctx.poke"), action: () => window.pokeUser?.(u.userId, u.nick) },
+            {
+                label: t("ctx.poke"),
+                action: () => {
+                    if (isBlocked(u.identityId)) {
+                        pushLocalLog("info", "Ten użytkownik jest zablokowany.");
+                        return;
+                    }
+                    window.pokeUser?.(u.userId, u.nick);
+                },
+            },
             { sep: true },
             currentGain > 0
                 ? { label: t("ctx.muteLocal"), action: () => setPeerGain(u.userId, 0) }
                 : { label: t("ctx.resetVolume"), action: () => setPeerGain(u.userId, 1.0) },
+            findFriend(u.identityId)
+                ? { label: "Usuń ze znajomych", action: () => {
+                    state.friends = state.friends.filter((item) => item.identityId !== u.identityId);
+                    saveSocialLists();
+                } }
+                : { label: "Dodaj do znajomych", action: () => addFriend(u) },
+            isBlocked(u.identityId)
+                ? { label: "Odblokuj użytkownika", action: () => toggleBlocked(u) }
+                : { label: "Zablokuj użytkownika", danger: true, action: () => toggleBlocked(u) },
         ];
 
         if (state.isAdmin) {
             items.push({ sep: true });
+            items.push({
+                label: u.muted ? "Odcisz użytkownika" : "Wycisz użytkownika",
+                action: () => invoke?.("set_user_muted", {
+                    targetUserId: u.userId,
+                    muted: !u.muted,
+                    reason: "Moderacja mikrofonu",
+                }),
+            });
+            items.push({
+                label: u.deafened ? "Odglusz użytkownika" : "Ogłusz użytkownika",
+                action: () => invoke?.("set_user_deafened", {
+                    targetUserId: u.userId,
+                    deafened: !u.deafened,
+                    reason: "Moderacja dźwięku",
+                }),
+            });
+            items.push({
+                label: "Ostrzeż użytkownika",
+                action: () => {
+                    const reason = window.prompt("Powód ostrzeżenia:", "")?.trim();
+                    if (reason) invoke?.("warn_user", { targetUserId: u.userId, reason });
+                },
+            });
+            items.push({
+                label: "Wstrzymaj 10 minut",
+                action: () => {
+                    const reason = window.prompt("Powód timeoutu:", "")?.trim();
+                    if (reason) invoke?.("timeout_user", { targetUserId: u.userId, durationSecs: 600, reason });
+                },
+            });
             const moveTargets = state.channels
                 .filter((c) => c.id !== u.roomId)
                 .map((c) => ({
@@ -887,14 +1379,28 @@ function buildContextMenuForRow(kind, id) {
                 danger: true,
                 action: () => openModModal("kick", u),
             });
+            if (state.role === "administrator" || state.role === "owner") {
+                items.push({
+                    label: t("ctx.banFromServer"),
+                    danger: true,
+                    action: () => openModModal("ban", u),
+                });
+            }
+        }
+
+        if (state.role === "owner" && u.userId !== state.userId) {
             items.push({
-                label: t("ctx.banFromServer"),
-                danger: true,
-                action: () => openModModal("ban", u),
+                label: "Role",
+                submenu: [
+                    { label: "Użytkownik", action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "user" }) },
+                    { label: "Moderator", action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "moderator" }) },
+                    { label: "Administrator", action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "administrator" }) },
+                ],
             });
         }
 
-        return { title: `${u.nick}${u.isAdmin ? " [ADMIN]" : ""}`, items };
+        const roleLabel = u.role ? u.role.toUpperCase() : (u.isAdmin ? "ADMIN" : "USER");
+        return { title: `${u.nick} [${roleLabel}]`, items };
     }
 
     return null;
@@ -994,8 +1500,10 @@ function renderTopbar() {
     const fav = state.connected ? findFavorite(state.serverAddr) : null;
     els.tlsChip.textContent =
         state.connected && fav?.fingerprint === state.fingerprint
-            ? t("status.tlsPinned")
-            : "QUIC · TLS 1.3";
+            ? `${t("status.tlsPinned")} · ${state.rttMs} ms · ${state.packetLossPct.toFixed(1)}%`
+            : state.connected
+                ? `QUIC · TLS 1.3 · ${state.rttMs} ms · ${state.packetLossPct.toFixed(1)}%`
+                : "QUIC · TLS 1.3";
 
     els.tabEvents.classList.toggle("active", state.activeTab === "events");
     els.tabServer.classList.toggle("active", state.activeTab === "server");
@@ -1059,7 +1567,11 @@ function renderTree(force = false) {
 
     if (!state.connected) return;
 
-    for (const ch of state.channels) {
+    const orderedChannels = [
+        ...state.channels.filter((ch) => !ch.parentId),
+        ...state.channels.filter((ch) => ch.parentId),
+    ];
+    for (const ch of orderedChannels) {
         const members = state.users.filter((u) => u.roomId === ch.id);
         const isCurrent = ch.id === state.roomId;
 
@@ -1067,6 +1579,10 @@ function renderTree(force = false) {
         row.className = "tree-row tree-channel" + (isCurrent ? " active-room" : "");
         row.dataset.selKind = "channel";
         row.dataset.selId = String(ch.id);
+        if (ch.parentId) {
+            row.style.paddingLeft = "34px";
+            row.classList.add("tree-subchannel");
+        }
 
         const icon = document.createElement("span");
         icon.textContent = ch.hasPassword ? "🔒" : "#";
@@ -1389,13 +1905,15 @@ function renderDetails(force = false) {
         }
         const s = document.createElement("p");
         s.className = "detail-sub";
-        s.textContent = `ID #${state.userId} · ${getChannel(state.roomId)?.name || ""}`;
+        s.textContent = `${state.profile.status || "online"} · ID #${state.userId} · ${getChannel(state.roomId)?.name || ""}`;
         meta.append(h, s);
         head.append(av, meta);
         card.appendChild(head);
 
         const grid = document.createElement("div");
         grid.className = "kv-grid";
+        kvRow(grid, "Status", state.profile.status || "online");
+        kvRow(grid, "O mnie", state.profile.bio || "Brak opisu");
         kvRow(grid, t("details.role"), state.isAdmin ? t("role.admin") : t("role.user"));
         kvRow(
             grid,
@@ -1427,6 +1945,20 @@ function renderDetails(force = false) {
         setBtn.textContent = t("btn.audioSettings");
         setBtn.addEventListener("click", openSettingsModal);
         actions.appendChild(setBtn);
+
+        const profileBtn = document.createElement("button");
+        profileBtn.type = "button";
+        profileBtn.className = "btn btn-subtle";
+        profileBtn.textContent = "Edytuj profil";
+        profileBtn.addEventListener("click", openProfileModal);
+        actions.appendChild(profileBtn);
+
+        const socialBtn = document.createElement("button");
+        socialBtn.type = "button";
+        socialBtn.className = "btn btn-subtle";
+        socialBtn.textContent = "Znajomi i blokady";
+        socialBtn.addEventListener("click", openSocialModal);
+        actions.appendChild(socialBtn);
 
         const avBtn = document.createElement("button");
         avBtn.type = "button";
@@ -1554,6 +2086,36 @@ function renderDetails(force = false) {
 
         card.appendChild(grid);
 
+        const socialActions = document.createElement("div");
+        socialActions.className = "detail-actions";
+        const friendBtn = document.createElement("button");
+        friendBtn.type = "button";
+        friendBtn.className = "btn btn-subtle";
+        if (findFriend(u.identityId)) {
+            friendBtn.textContent = "Usuń ze znajomych";
+            friendBtn.addEventListener("click", () => {
+                state.friends = state.friends.filter((item) => item.identityId !== u.identityId);
+                saveSocialLists();
+                renderDetails(true);
+            });
+        } else {
+            friendBtn.textContent = "Dodaj do znajomych";
+            friendBtn.addEventListener("click", () => {
+                addFriend(u);
+                renderDetails(true);
+            });
+        }
+        const blockedBtn = document.createElement("button");
+        blockedBtn.type = "button";
+        blockedBtn.className = isBlocked(u.identityId) ? "btn btn-subtle" : "btn btn-danger";
+        blockedBtn.textContent = isBlocked(u.identityId) ? "Odblokuj" : "Zablokuj";
+        blockedBtn.addEventListener("click", () => {
+            toggleBlocked(u);
+            renderDetails(true);
+        });
+        socialActions.append(friendBtn, blockedBtn);
+        card.appendChild(socialActions);
+
         if (state.isAdmin) {
             const actions = document.createElement("div");
             actions.className = "detail-actions";
@@ -1629,9 +2191,20 @@ function renderBottom() {
                 : t("chat.connectPrompt");
             els.logList.appendChild(empty);
         }
-        for (const msg of msgs) {
+        const search = state.chatSearch.trim().toLowerCase();
+        const filteredMsgs = search
+            ? msgs.filter((msg) => `${msg.senderNick} ${msg.text || ""}`.toLowerCase().includes(search))
+            : msgs;
+        if (filteredMsgs.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "log-row";
+            empty.textContent = search ? "Brak wyników wyszukiwania." : t("chat.empty");
+            els.logList.appendChild(empty);
+        }
+        for (const msg of filteredMsgs) {
             const box = document.createElement("div");
             box.className = "chat-entry";
+            box.dataset.messageId = String(msg.id);
             const meta = document.createElement("div");
             meta.className = "chat-meta";
             const time = document.createElement("span");
@@ -1643,10 +2216,21 @@ function renderBottom() {
             meta.append(time, author);
             box.appendChild(meta);
 
-            if (msg.text) {
+            if (msg.deleted) {
+                const deleted = document.createElement("div");
+                deleted.className = "chat-body chat-deleted";
+                deleted.textContent = "Wiadomość usunięta";
+                box.appendChild(deleted);
+            } else if (msg.text) {
                 const body = document.createElement("div");
                 body.className = "chat-body";
                 body.innerHTML = linkifyChatText(msg.text);
+                if (msg.edited) {
+                    const edited = document.createElement("span");
+                    edited.className = "chat-edited";
+                    edited.textContent = " (edytowana)";
+                    body.appendChild(edited);
+                }
                 box.appendChild(body);
             }
 
@@ -1660,6 +2244,59 @@ function renderBottom() {
                     els.lightbox.classList.remove("hidden");
                 });
                 box.appendChild(img);
+            }
+
+            if (!msg.deleted && Array.isArray(msg.reactions) && msg.reactions.length > 0) {
+                const reactions = document.createElement("div");
+                reactions.className = "chat-reactions";
+                const grouped = new Map();
+                for (const reaction of msg.reactions) {
+                    grouped.set(reaction.emoji, (grouped.get(reaction.emoji) || 0) + 1);
+                }
+                for (const [emoji, count] of grouped) {
+                    const chip = document.createElement("button");
+                    chip.type = "button";
+                    chip.textContent = `${emoji} ${count}`;
+                    chip.addEventListener("click", () => {
+                        invoke?.("react_chat", { messageId: msg.id, emoji });
+                    });
+                    reactions.appendChild(chip);
+                }
+                box.appendChild(reactions);
+            }
+
+            if (!msg.deleted) {
+                const actions = document.createElement("div");
+                actions.className = "chat-actions";
+                for (const emoji of ["👍", "❤️", "😂"]) {
+                    const reaction = document.createElement("button");
+                    reaction.type = "button";
+                    reaction.textContent = emoji;
+                    reaction.title = "Reakcja";
+                    reaction.addEventListener("click", () => {
+                        invoke?.("react_chat", { messageId: msg.id, emoji });
+                    });
+                    actions.appendChild(reaction);
+                }
+                if (msg.senderId === state.userId || state.isAdmin) {
+                    const edit = document.createElement("button");
+                    edit.type = "button";
+                    edit.textContent = "Edytuj";
+                    edit.addEventListener("click", () => {
+                        const next = window.prompt("Edytuj wiadomość:", msg.text || "")?.trim();
+                        if (next) invoke?.("edit_chat", { messageId: msg.id, text: next });
+                    });
+                    const remove = document.createElement("button");
+                    remove.type = "button";
+                    remove.textContent = "Usuń";
+                    remove.addEventListener("click", () => {
+                        if (window.confirm("Usunąć tę wiadomość?")) {
+                            invoke?.("delete_chat", { messageId: msg.id });
+                        }
+                    });
+                    actions.append(edit, remove);
+                }
+                box.appendChild(actions);
             }
             els.logList.appendChild(box);
         }
@@ -1730,11 +2367,13 @@ function requestSwitchRoom(ch) {
         state.pendingPasswordRoom = ch.id;
         els.pwTitle.textContent = t("modal.pwTitle", { channel: ch.name });
         els.pwInput.value = "";
+        if (els.inviteCodeInput) els.inviteCodeInput.value = "";
         els.pwModal.classList.remove("hidden");
         els.pwInput.focus();
         return;
     }
-    invoke?.("switch_room", { roomId: ch.id, password: null }).catch((e) =>
+    const inviteCode = window.prompt("Kod zaproszenia (opcjonalnie):", "")?.trim() || null;
+    invoke?.("switch_room", { roomId: ch.id, password: null, inviteCode }).catch((e) =>
         pushLocalLog("err", String(e))
     );
 }
@@ -1800,6 +2439,41 @@ els.form.addEventListener("submit", (e) => {
 els.favStarBtn.addEventListener("click", toggleCurrentFavorite);
 els.serverInput.addEventListener("input", renderTopbar);
 els.adminBtn.addEventListener("click", openAdminModal);
+els.adminPanelNewChannel.addEventListener("click", () => {
+    els.adminPanelModal.classList.add("hidden");
+    openChannelModal();
+});
+els.rotateAdminTokenBtn.addEventListener("click", async () => {
+    if (!window.confirm("Rotacja tokenu ownera unieważni wszystkie obecne sesje autoryzacji administracyjnej. Kontynuować?")) {
+        return;
+    }
+    requireAdminConfirmation("rotate_admin_token", async () => {
+        try {
+            await invoke?.("rotate_admin_token");
+        } catch (err) {
+            pushLocalLog("err", String(err));
+        }
+    });
+});
+els.checkServerUpdateBtn.addEventListener("click", async () => {
+    if (state.serverUpdateAvailable) {
+        if (!window.confirm(`Zainstalować aktualizację serwera ${state.serverUpdateLatest} i uruchomić serwer ponownie?`)) return;
+        requireAdminConfirmation(`apply_server_update:${state.serverUpdateLatest}`, async () => {
+            try {
+                await invoke?.("apply_server_update");
+            } catch (err) {
+                pushLocalLog("err", String(err));
+            }
+        });
+    } else {
+        els.serverUpdateStatus.textContent = "Sprawdzanie aktualizacji serwera…";
+        try {
+            await invoke?.("check_server_update");
+        } catch (err) {
+            pushLocalLog("err", String(err));
+        }
+    }
+});
 els.muteBtn.addEventListener("click", toggleMute);
 els.deafenBtn.addEventListener("click", toggleDeafen);
 els.settingsBtn.addEventListener("click", openSettingsModal);
@@ -1873,6 +2547,10 @@ els.setSfxChannelOnly.addEventListener("change", () => {
     state.audio.sfxScopeChannelOnly = els.setSfxChannelOnly.checked;
     saveAndSyncAudio();
 });
+els.setAutoReconnect.addEventListener("change", () => {
+    state.autoReconnect = els.setAutoReconnect.checked;
+    localStorage.setItem("va_auto_reconnect_v1", String(state.autoReconnect));
+});
 els.setSfxVol.addEventListener("input", () => {
     state.audio.sfxVolume = Number(els.setSfxVol.value) / 100;
     saveAndSyncAudio();
@@ -1893,7 +2571,19 @@ els.adminForm.addEventListener("submit", async (e) => {
     if (!token) return;
     els.adminModal.classList.add("hidden");
     try {
-        await invoke?.("claim_admin", { token });
+        if (state.pendingAdminConfirmOperation) {
+            await invoke?.("confirm_admin", {
+                token,
+                operation: state.pendingAdminConfirmOperation,
+            });
+            const operation = state.pendingAdminConfirmOperation;
+            const action = state.pendingAdminConfirmAction;
+            state.pendingAdminConfirmOperation = "";
+            state.pendingAdminConfirmAction = null;
+            setTimeout(() => action?.(), 250);
+        } else {
+            await invoke?.("claim_admin", { token });
+        }
     } catch (err) {
         pushLocalLog("err", String(err));
     }
@@ -1919,12 +2609,54 @@ els.channelForm.addEventListener("submit", async (e) => {
     const name = els.chName.value.trim();
     if (!name) return;
     const maxUsers = Math.max(0, Math.min(500, Number(els.chLimit.value) || 0));
+    const permissions = {
+        canJoin: els.permCanJoin.checked,
+        canSpeak: els.permCanSpeak.checked,
+        canChat: els.permCanChat.checked,
+        canMute: els.permCanMute.checked,
+        canMove: els.permCanMove.checked,
+        canManage: els.permCanManage.checked,
+    };
+    if (state.pendingChannelEditId) {
+        try {
+            await invoke?.("update_channel", {
+                roomId: state.pendingChannelEditId,
+                name,
+                desc: els.chDesc.value.trim(),
+                password: els.chPass.value.trim() || null,
+                maxUsers,
+                minRole: els.chRole.value,
+                parentId: els.chParent.value ? Number(els.chParent.value) : null,
+            });
+            state.pendingChannelEditId = null;
+            els.channelModal.classList.add("hidden");
+        } catch (err) {
+            pushLocalLog("err", String(err));
+        }
+        return;
+    }
+    if (state.pendingPermissionChannelId) {
+        try {
+            await invoke?.("update_channel_permissions", {
+                roomId: state.pendingPermissionChannelId,
+                ...permissions,
+            });
+            state.pendingPermissionChannelId = null;
+            els.channelModal.classList.add("hidden");
+        } catch (err) {
+            pushLocalLog("err", String(err));
+        }
+        return;
+    }
     try {
         await invoke?.("create_channel", {
             name,
             desc: els.chDesc.value.trim(),
             password: els.chPass.value.trim() || null,
             maxUsers,
+            minRole: els.chRole.value,
+            parentId: els.chParent.value ? Number(els.chParent.value) : null,
+            permissions,
         });
         els.channelModal.classList.add("hidden");
     } catch (err) {
@@ -1939,7 +2671,11 @@ els.pwForm.addEventListener("submit", async (e) => {
     state.pendingPasswordRoom = null;
     els.pwModal.classList.add("hidden");
     try {
-        await invoke?.("switch_room", { roomId, password: els.pwInput.value });
+        await invoke?.("switch_room", {
+            roomId,
+            password: els.pwInput.value,
+            inviteCode: els.inviteCodeInput?.value.trim() || null,
+        });
     } catch (err) {
         pushLocalLog("err", String(err));
     }
@@ -1964,12 +2700,18 @@ document.addEventListener("keydown", (e) => {
         els.kickModal.classList.add("hidden");
         els.channelModal.classList.add("hidden");
         els.pwModal.classList.add("hidden");
+        els.profileModal.classList.add("hidden");
+        els.socialModal.classList.add("hidden");
     }
 });
 
 els.tabEvents.addEventListener("click", () => { state.activeTab = "events"; renderTopbar(); renderBottom(); });
 els.tabServer.addEventListener("click", () => { state.activeTab = "server"; renderTopbar(); renderBottom(); });
 els.tabChannel.addEventListener("click", () => { state.activeTab = "channel"; renderTopbar(); renderBottom(); });
+els.chatSearchInput.addEventListener("input", () => {
+    state.chatSearch = els.chatSearchInput.value;
+    renderBottom();
+});
 els.clearLogBtn.addEventListener("click", () => { state.logs = []; if (state.activeTab === "events") renderBottom(); });
 
 els.attachBtn.addEventListener("click", () => els.fileInput.click());
@@ -2085,16 +2827,45 @@ async function pollState() {
             state.identityId = snap.identityId || "";
             state.nick = snap.nick;
             state.isAdmin = Boolean(snap.isAdmin);
+            state.role = snap.role || (snap.isAdmin ? "moderator" : "user");
             state.roomId = snap.roomId;
             state.channels = snap.channels;
             state.users = snap.users;
             state.micLevel = snap.micLevel;
             state.micSpeaking = snap.micSpeaking;
             state.peerLevels = new Map(snap.peerLevels.map((p) => [p.senderId, p]));
+            state.rttMs = Number(snap.rttMs || 0);
+            state.packetLossPct = Number(snap.packetLossPct || 0);
+            state.serverUpdateCurrent = snap.serverUpdateCurrent || "";
+            state.serverUpdateLatest = snap.serverUpdateLatest || "";
+            state.serverUpdateAvailable = Boolean(snap.serverUpdateAvailable);
+            state.serverUpdateInstalled = Boolean(snap.serverUpdateInstalled);
+            state.serverUpdateMessage = snap.serverUpdateMessage || "";
+            state.adminConfirmedUntilMs = Number(snap.adminConfirmExpiresAtMs || 0);
+            if (els.serverUpdateStatus) {
+                els.serverUpdateStatus.textContent = state.serverUpdateMessage ||
+                    (state.serverUpdateLatest
+                        ? `Wersja serwera: ${state.serverUpdateCurrent}, dostępna: ${state.serverUpdateLatest}`
+                        : "");
+            }
+            if (els.checkServerUpdateBtn) {
+                els.checkServerUpdateBtn.textContent = state.serverUpdateAvailable
+                    ? "Zainstaluj aktualizację"
+                    : "Sprawdź aktualizację";
+            }
 
             if (!wasConnected) {
                 state.selected = { kind: "channel", id: snap.roomId };
                 syncSettingsUi();
+                if (state.reconnectRoomId) {
+                    const roomId = state.reconnectRoomId;
+                    state.reconnectRoomId = null;
+                    setTimeout(() => invoke?.("switch_room", {
+                        roomId,
+                        password: null,
+                        inviteCode: null,
+                    }), 100);
+                }
             } else if (snap.roomId !== prevRoomId) {
                 triggerSfx("join_self");
             } else {
@@ -2110,7 +2881,9 @@ async function pollState() {
                 else if (left) triggerSfx("peer_leave");
             }
         } else if (wasConnected) {
+            state.reconnectRoomId = state.roomId;
             state.isAdmin = false;
+            state.role = "user";
             state.identityId = "";
             state.channels = [];
             state.users = [];

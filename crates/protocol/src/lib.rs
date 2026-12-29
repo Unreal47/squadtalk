@@ -131,6 +131,51 @@ pub struct ChannelInfo {
     pub has_password: bool,
     pub is_default: bool,
     pub max_users: u16,
+    #[serde(default)]
+    pub min_role: ServerRole,
+    #[serde(default)]
+    pub parent_id: Option<u16>,
+    #[serde(default)]
+    pub permissions: ChannelPermissions,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelPermissions {
+    pub can_join: bool,
+    pub can_speak: bool,
+    pub can_chat: bool,
+    pub can_mute: bool,
+    pub can_move: bool,
+    pub can_manage: bool,
+}
+
+impl Default for ChannelPermissions {
+    fn default() -> Self {
+        Self {
+            can_join: true,
+            can_speak: true,
+            can_chat: true,
+            can_mute: false,
+            can_move: false,
+            can_manage: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum ServerRole {
+    User,
+    Moderator,
+    Administrator,
+    Owner,
+}
+
+impl Default for ServerRole {
+    fn default() -> Self {
+        Self::User
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -143,6 +188,8 @@ pub struct UserInfo {
     pub muted: bool,
     pub deafened: bool,
     pub is_admin: bool,
+    #[serde(default)]
+    pub role: ServerRole,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -150,6 +197,28 @@ pub struct UserInfo {
 pub enum ChatScope {
     Server,
     Channel,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelInvite {
+    pub code: String,
+    pub room_id: u16,
+    pub expires_at_ms: Option<u64>,
+    pub max_uses: u16,
+    pub uses: u16,
+    pub role: ServerRole,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminAuditEntry {
+    pub seq: u64,
+    pub time_ms: u64,
+    pub actor_user_id: u32,
+    pub actor_nick: String,
+    pub action: String,
+    pub target: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,6 +233,19 @@ pub struct ChatMessage {
     pub image_data_url: Option<String>,
     pub image_name: Option<String>,
     pub timestamp_ms: u64,
+    #[serde(default)]
+    pub edited: bool,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub reactions: Vec<ChatReaction>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatReaction {
+    pub user_id: u32,
+    pub emoji: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -183,10 +265,23 @@ pub enum ClientControlMsg {
     ClaimAdmin {
         token: String,
     },
+    ConfirmAdmin {
+        token: String,
+        operation: String,
+    },
+    SetUserRole {
+        target_user_id: u32,
+        role: ServerRole,
+    },
+    RotateAdminToken,
+    CheckServerUpdate,
+    ApplyServerUpdate,
     #[serde(rename_all = "camelCase")]
     SwitchRoom {
         room_id: u16,
         password: Option<String>,
+        #[serde(default)]
+        invite_code: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     CreateChannel {
@@ -194,10 +289,38 @@ pub enum ClientControlMsg {
         desc: String,
         password: Option<String>,
         max_users: u16,
+        #[serde(default)]
+        min_role: ServerRole,
+        #[serde(default)]
+        parent_id: Option<u16>,
+        #[serde(default)]
+        permissions: ChannelPermissions,
     },
     #[serde(rename_all = "camelCase")]
     DeleteChannel {
         room_id: u16,
+    },
+    UpdateChannelPermissions {
+        room_id: u16,
+        permissions: ChannelPermissions,
+    },
+    UpdateChannel {
+        room_id: u16,
+        name: String,
+        desc: String,
+        password: Option<String>,
+        max_users: u16,
+        min_role: ServerRole,
+        parent_id: Option<u16>,
+    },
+    CreateChannelInvite {
+        room_id: u16,
+        max_uses: u16,
+        expires_in_secs: u32,
+        role: ServerRole,
+    },
+    RevokeChannelInvite {
+        code: String,
     },
     #[serde(rename_all = "camelCase")]
     KickUser {
@@ -207,6 +330,28 @@ pub enum ClientControlMsg {
     #[serde(rename_all = "camelCase")]
     BanUser {
         target_user_id: u32,
+        reason: Option<String>,
+    },
+    UnbanIdentity {
+        identity_id: String,
+    },
+    WarnUser {
+        target_user_id: u32,
+        reason: String,
+    },
+    TimeoutUser {
+        target_user_id: u32,
+        duration_secs: u32,
+        reason: String,
+    },
+    SetUserMuted {
+        target_user_id: u32,
+        muted: bool,
+        reason: Option<String>,
+    },
+    SetUserDeafened {
+        target_user_id: u32,
+        deafened: bool,
         reason: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
@@ -219,12 +364,27 @@ pub enum ClientControlMsg {
         muted: bool,
         deafened: bool,
     },
+    Ping {
+        nonce: u64,
+        sent_at_ms: u64,
+    },
     #[serde(rename_all = "camelCase")]
     SendChat {
         scope: ChatScope,
         text: String,
         image_data_url: Option<String>,
         image_name: Option<String>,
+    },
+    EditChat {
+        message_id: u64,
+        text: String,
+    },
+    DeleteChat {
+        message_id: u64,
+    },
+    ReactChat {
+        message_id: u64,
+        emoji: String,
     },
     #[serde(rename_all = "camelCase")]
     PokeUser {
@@ -268,6 +428,9 @@ pub enum ServerControlMsg {
         channels: Vec<ChannelInfo>,
         users: Vec<UserInfo>,
     },
+    ChannelInviteCreated {
+        invite: ChannelInvite,
+    },
     #[serde(rename_all = "camelCase")]
     JoinedRoom {
         room_id: u16,
@@ -281,6 +444,26 @@ pub enum ServerControlMsg {
     #[serde(rename_all = "camelCase")]
     Kicked {
         reason: String,
+    },
+    AdminSessionConfirmed {
+        expires_at_ms: u64,
+        operation: String,
+    },
+    ForcedStatus {
+        muted: bool,
+        deafened: bool,
+        reason: Option<String>,
+    },
+    Pong {
+        nonce: u64,
+        sent_at_ms: u64,
+    },
+    ServerUpdateStatus {
+        current_version: String,
+        latest_version: String,
+        has_update: bool,
+        installed: bool,
+        message: String,
     },
     #[serde(rename_all = "camelCase")]
     Error {

@@ -270,6 +270,25 @@ pub fn verify_challenge_signature(
     Ok(derive_identity_id(&pub_bytes))
 }
 
+pub fn verify_ed25519_signature(
+    public_key_hex: &str,
+    message: &[u8],
+    signature_hex: &str,
+) -> Result<(), TransportError> {
+    let pub_vec = hex_decode(public_key_hex)?;
+    let pub_bytes: [u8; 32] = pub_vec
+        .try_into()
+        .map_err(|_| TransportError::InvalidAuth)?;
+    let sig_vec = hex_decode(signature_hex)?;
+    let sig_bytes: [u8; 64] = sig_vec
+        .try_into()
+        .map_err(|_| TransportError::InvalidAuth)?;
+    let vk = VerifyingKey::from_bytes(&pub_bytes).map_err(|_| TransportError::InvalidAuth)?;
+    let sig = Signature::from_bytes(&sig_bytes);
+    vk.verify_strict(message, &sig)
+        .map_err(|_| TransportError::InvalidAuth)
+}
+
 pub fn load_or_create_admin_token(path: &Path) -> Result<String, TransportError> {
     if path.exists() {
         let existing = std::fs::read_to_string(path)?.trim().to_string();

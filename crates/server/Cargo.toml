@@ -18,6 +18,7 @@ imagesize.workspace = true
 protocol.workspace = true
 net.workspace = true
 anyhow.workspace = true
+ed25519-dalek = "2"
 
 [[bin]]
 name = "squadtalk-server"

@@ -1,14 +1,29 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod updater;
 const DEFAULT_RELAY_ADDR: &str = "relay.squadtalk.eu:8799";
+
+fn resolve_relay_addr(input: &str) -> Result<std::net::SocketAddr, String> {
+    let addr = input.trim();
+    if addr.is_empty() {
+        return resolve_relay_addr(DEFAULT_RELAY_ADDR);
+    }
+    if let Ok(parsed) = addr.parse::<std::net::SocketAddr>() {
+        return Ok(parsed);
+    }
+    addr.to_socket_addrs()
+        .map_err(|e| format!("Failed to resolve relay address \"{addr}\": {e}"))?
+        .next()
+        .ok_or_else(|| format!("Relay address \"{addr}\" did not resolve to an IP"))
+}
 use std::path::PathBuf;
+use std::net::ToSocketAddrs;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use client_core::{
     list_audio_devices, run_voice_session, AudioSettings, ClientCommand, ClientConfig, ClientEvent,
     SfxKind,
 };
-use protocol::{ChannelInfo, ChatMessage, ChatScope, UserInfo};
+use protocol::{ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerRole, UserInfo};
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
@@ -340,6 +355,14 @@ struct GuiSnapshot {
     mic_level: f32,
     mic_speaking: bool,
     peer_levels: Vec<PeerLevelDto>,
+    rtt_ms: u32,
+    packet_loss_pct: f32,
+    server_update_current: String,
+    server_update_latest: String,
+    server_update_available: bool,
+    server_update_installed: bool,
+    server_update_message: String,
+    admin_confirm_expires_at_ms: u64,
     chat_version: u64,
     logs: Vec<LogEntryDto>,
     last_error: Option<String>,
@@ -671,7 +694,11 @@ fn connect(
                             ChatScope::Server => &mut m.server_messages,
                             ChatScope::Channel => &mut m.channel_messages,
                         };
-                        list.push(chat);
+                        if let Some(existing) = list.iter_mut().find(|message| message.id == chat.id) {
+                            *existing = chat;
+                        } else {
+                            list.push(chat);
+                        }
                         if list.len() > MAX_LOCAL_CHAT {
                             let drop_n = list.len() - MAX_LOCAL_CHAT;
                             list.drain(0..drop_n);
@@ -688,6 +715,48 @@ fn connect(
                     let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                     if s.session_id == session_id {
                         push_log(&mut s, &seq_ref, "info", text);
+                    }
+                }
+                ClientEvent::Quality {
+                    rtt_ms,
+                    packet_loss_pct,
+                } => {
+                    let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.session_id == session_id {
+                        s.rtt_ms = rtt_ms;
+                        s.packet_loss_pct = packet_loss_pct;
+                    }
+                }
+                ClientEvent::AdminConfirmed {
+                    expires_at_ms,
+                    operation,
+                } => {
+                    let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.session_id == session_id {
+                        s.admin_confirm_expires_at_ms = expires_at_ms;
+                        push_log(
+                            &mut s,
+                            &seq_ref,
+                            "info",
+                            format!("Admin session confirmed for: {operation}"),
+                        );
+                    }
+                }
+                ClientEvent::ServerUpdate {
+                    current_version,
+                    latest_version,
+                    has_update,
+                    installed,
+                    message,
+                } => {
+                    let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.session_id == session_id {
+                        s.server_update_current = current_version;
+                        s.server_update_latest = latest_version;
+                        s.server_update_available = has_update;
+                        s.server_update_installed = installed;
+                        s.server_update_message = message.clone();
+                        push_log(&mut s, &seq_ref, "info", message);
                     }
                 }
                 ClientEvent::AudioLevels {
@@ -973,6 +1042,53 @@ fn claim_admin(token: String, state: State<'_, AppState>) -> Result<(), String> 
 }
 
 #[tauri::command]
+fn confirm_admin(token: String, operation: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::ConfirmAdmin {
+            token,
+            operation,
+        },
+    )
+}
+
+#[tauri::command]
+fn set_user_role(
+    target_user_id: u32,
+    role: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let role = match role.as_str() {
+        "moderator" => ServerRole::Moderator,
+        "administrator" => ServerRole::Administrator,
+        "owner" => ServerRole::Owner,
+        _ => ServerRole::User,
+    };
+    send_cmd(
+        &state,
+        ClientCommand::SetUserRole {
+            target_user_id,
+            role,
+        },
+    )
+}
+
+#[tauri::command]
+fn rotate_admin_token(state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::RotateAdminToken)
+}
+
+#[tauri::command]
+fn check_server_update(state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::CheckServerUpdate)
+}
+
+#[tauri::command]
+fn apply_server_update(state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::ApplyServerUpdate)
+}
+
+#[tauri::command]
 fn set_mute(muted: bool, app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let visual = {
         let mut s = state.snapshot.lock().unwrap_or_else(|e| e.into_inner());
@@ -998,9 +1114,10 @@ fn set_deafen(deafened: bool, app: AppHandle, state: State<'_, AppState>) -> Res
 fn switch_room(
     room_id: u16,
     password: Option<String>,
+    invite_code: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::SwitchRoom { room_id, password })
+    send_cmd(&state, ClientCommand::SwitchRoom { room_id, password, invite_code })
 }
 
 #[tauri::command]
@@ -1009,8 +1126,17 @@ fn create_channel(
     desc: String,
     password: Option<String>,
     max_users: u16,
+    min_role: String,
+    parent_id: Option<u16>,
+    permissions: ChannelPermissions,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    let min_role = match min_role.as_str() {
+        "moderator" => ServerRole::Moderator,
+        "administrator" => ServerRole::Administrator,
+        "owner" => ServerRole::Owner,
+        _ => ServerRole::User,
+    };
     send_cmd(
         &state,
         ClientCommand::CreateChannel {
@@ -1018,6 +1144,9 @@ fn create_channel(
             desc,
             password,
             max_users,
+            min_role,
+            parent_id,
+            permissions,
         },
     )
 }
@@ -1025,6 +1154,94 @@ fn create_channel(
 #[tauri::command]
 fn delete_channel(room_id: u16, state: State<'_, AppState>) -> Result<(), String> {
     send_cmd(&state, ClientCommand::DeleteChannel { room_id })
+}
+
+#[tauri::command]
+fn update_channel_permissions(
+    room_id: u16,
+    can_join: bool,
+    can_speak: bool,
+    can_chat: bool,
+    can_mute: bool,
+    can_move: bool,
+    can_manage: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::UpdateChannelPermissions {
+            room_id,
+            permissions: ChannelPermissions {
+                can_join,
+                can_speak,
+                can_chat,
+                can_mute,
+                can_move,
+                can_manage,
+            },
+        },
+    )
+}
+
+#[tauri::command]
+fn update_channel(
+    room_id: u16,
+    name: String,
+    desc: String,
+    password: Option<String>,
+    max_users: u16,
+    min_role: String,
+    parent_id: Option<u16>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let min_role = match min_role.as_str() {
+        "moderator" => ServerRole::Moderator,
+        "administrator" => ServerRole::Administrator,
+        "owner" => ServerRole::Owner,
+        _ => ServerRole::User,
+    };
+    send_cmd(
+        &state,
+        ClientCommand::UpdateChannel {
+            room_id,
+            name,
+            desc,
+            password,
+            max_users,
+            min_role,
+            parent_id,
+        },
+    )
+}
+
+#[tauri::command]
+fn create_channel_invite(
+    room_id: u16,
+    max_uses: u16,
+    expires_in_secs: u32,
+    role: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let role = match role.as_str() {
+        "moderator" => ServerRole::Moderator,
+        "administrator" => ServerRole::Administrator,
+        "owner" => ServerRole::Owner,
+        _ => ServerRole::User,
+    };
+    send_cmd(
+        &state,
+        ClientCommand::CreateChannelInvite {
+            room_id,
+            max_uses,
+            expires_in_secs,
+            role,
+        },
+    )
+}
+
+#[tauri::command]
+fn revoke_channel_invite(code: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::RevokeChannelInvite { code })
 }
 
 #[tauri::command]
@@ -1052,6 +1269,67 @@ fn ban_user(
         &state,
         ClientCommand::BanUser {
             target_user_id,
+            reason,
+        },
+    )
+}
+
+#[tauri::command]
+fn unban_identity(identity_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::UnbanIdentity { identity_id })
+}
+
+#[tauri::command]
+fn warn_user(target_user_id: u32, reason: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::WarnUser { target_user_id, reason })
+}
+
+#[tauri::command]
+fn timeout_user(
+    target_user_id: u32,
+    duration_secs: u32,
+    reason: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::TimeoutUser {
+            target_user_id,
+            duration_secs,
+            reason,
+        },
+    )
+}
+
+#[tauri::command]
+fn set_user_muted(
+    target_user_id: u32,
+    muted: bool,
+    reason: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::SetUserMuted {
+            target_user_id,
+            muted,
+            reason,
+        },
+    )
+}
+
+#[tauri::command]
+fn set_user_deafened(
+    target_user_id: u32,
+    deafened: bool,
+    reason: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::SetUserDeafened {
+            target_user_id,
+            deafened,
             reason,
         },
     )
@@ -1150,7 +1428,7 @@ async fn p2p_start_host(
     nick: Option<String>,
 ) -> Result<String, String> {
     let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
-    let relay_sa: std::net::SocketAddr = addr_s.parse().map_err(|_| format!("Invalid relay address: {addr_s}"))?;
+    let relay_sa = resolve_relay_addr(addr_s)?;
     let code = gen_p2p_room_code();
     let rname = if room_name.trim().is_empty() { "SquadTalk P2P".to_string() } else { room_name.trim().to_string() };
 
@@ -1177,7 +1455,7 @@ async fn p2p_join_room(
     nick: Option<String>,
 ) -> Result<String, String> {
     let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
-    let relay_sa: std::net::SocketAddr = addr_s.parse().map_err(|_| format!("Invalid relay address: {addr_s}"))?;
+    let relay_sa = resolve_relay_addr(addr_s)?;
     let code = protocol::relay::normalize_code(&room_code);
     if code.is_empty() {
         return Err("Invalid or missing room code (expected XXXX-XXXX)".into());
@@ -1240,6 +1518,7 @@ fn relay_register_room(relay_addr: String, room_name: String, has_password: bool
     use protocol::relay::{decode_relay_msg, encode_relay_msg, RelayMsg};
 
     let addr = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let relay_sa = resolve_relay_addr(addr)?;
     let chars: Vec<char> = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".chars().collect();
     let seed = std::collections::hash_map::RandomState::new();
     use std::hash::{BuildHasher, Hasher};
@@ -1266,7 +1545,7 @@ fn relay_register_room(relay_addr: String, room_name: String, has_password: bool
         room_name: if room_name.trim().is_empty() { "SquadTalk P2P".into() } else { room_name.trim().into() },
         has_password,
     });
-    sock.send_to(&pkt, addr).map_err(|e| e.to_string())?;
+    sock.send_to(&pkt, relay_sa).map_err(|e| e.to_string())?;
 
     let mut buf = [0u8; 4096];
     match sock.recv_from(&mut buf) {
@@ -1284,13 +1563,14 @@ fn relay_join_room(relay_addr: String, room_code: String) -> Result<String, Stri
     use protocol::relay::{decode_relay_msg, encode_relay_msg, normalize_code, RelayMsg};
 
     let addr = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let relay_sa = resolve_relay_addr(addr)?;
     let code = normalize_code(&room_code);
     if code.is_empty() { return Err("Invalid or missing room code (expected XXXX-XXXX)".into()); }
 
     let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
     sock.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
     sock.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok();
-    sock.send_to(&encode_relay_msg(&RelayMsg::Join { room_code: code.clone() }), addr)
+    sock.send_to(&encode_relay_msg(&RelayMsg::Join { room_code: code.clone() }), relay_sa)
         .map_err(|e| e.to_string())?;
 
     let mut buf = [0u8; 4096];
@@ -1413,6 +1693,21 @@ fn send_chat(
             image_name,
         },
     )
+}
+
+#[tauri::command]
+fn edit_chat(message_id: u64, text: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::EditChat { message_id, text })
+}
+
+#[tauri::command]
+fn delete_chat(message_id: u64, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::DeleteChat { message_id })
+}
+
+#[tauri::command]
+fn react_chat(message_id: u64, emoji: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::ReactChat { message_id, emoji })
 }
 
 fn toggle_main_window(app: &AppHandle) {
@@ -1636,13 +1931,27 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             connect,
             disconnect,
             claim_admin,
+            confirm_admin,
+            set_user_role,
+            rotate_admin_token,
+            check_server_update,
+            apply_server_update,
             set_mute,
             set_deafen,
             switch_room,
             create_channel,
             delete_channel,
+            update_channel_permissions,
+            update_channel,
+            create_channel_invite,
+            revoke_channel_invite,
             kick_user,
             ban_user,
+            unban_identity,
+            warn_user,
+            timeout_user,
+            set_user_muted,
+            set_user_deafened,
             move_user,
             set_peer_gain,
             play_soundboard,
@@ -1658,6 +1967,9 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             p2p_leave,
             open_external_url,
             send_chat,
+            edit_chat,
+            delete_chat,
+            react_chat,
             poke_user
         ])
         .run(tauri::generate_context!())
