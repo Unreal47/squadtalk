@@ -58,7 +58,7 @@
                     <span id="mute-btn-label">Wycisz mikrofon</span>
                 </button>
 
-                <button id="deafen-btn" class="toggle-btn" type="button" title="Wyłącz dźwięk" aria-pressed="false">
+                <button id="deafen-btn" class="toggle-btn" type="button" data-i18n-title="topbar.deafen" title="Wyłącz dźwięk" aria-pressed="false">
                     <svg class="icon-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                         <path d="M4 13a8 8 0 0 1 16 0" />
                         <rect x="3" y="13" width="4" height="7" rx="1.5" />
@@ -70,7 +70,7 @@
                         <rect x="17" y="13" width="4" height="7" rx="1.5" />
                         <path d="M3 3l18 18" />
                     </svg>
-                    <span id="deafen-btn-label">Wyłącz dźwięk</span>
+                    <span id="deafen-btn-label" data-i18n="topbar.deafen">Wyłącz dźwięk</span>
                 </button>
 
                 <span id="e2ee-badge" class="hidden" data-i18n-title="p2p.badgeTitle" title="Szyfrowanie End-to-End (X25519 + ChaCha20-Poly1305)" style="font-size:11px;padding:2px 7px;border-radius:999px;background:rgba(46,204,113,0.16);color:#2ecc71;border:1px solid rgba(46,204,113,0.4);font-weight:600;">🔒 E2EE</span>
@@ -175,31 +175,31 @@
     <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <form id="profile-form" class="modal-box">
             <div class="modal-head">
-                <span>Profil użytkownika</span>
+                <span data-i18n="profile.title">Profil użytkownika</span>
                 <button type="button" class="link-btn modal-close" data-close="profile-modal" title="Zamknij" aria-label="Zamknij">×</button>
             </div>
             <div class="modal-body">
                 <label class="modal-field">
-                    <span>Wyświetlana nazwa</span>
+                    <span data-i18n="profile.name">Wyświetlana nazwa</span>
                     <input id="profile-name-input" type="text" maxlength="24" />
                 </label>
                 <label class="modal-field">
-                    <span>Status</span>
+                    <span data-i18n="profile.status">Status</span>
                     <select id="profile-status-input">
-                        <option value="online">Dostępny</option>
-                        <option value="away">Zaraz wracam</option>
-                        <option value="busy">Nie przeszkadzać</option>
-                        <option value="offline">Niewidoczny</option>
+                        <option value="online" data-i18n="profile.available">Dostępny</option>
+                        <option value="away" data-i18n="profile.away">Zaraz wracam</option>
+                        <option value="busy" data-i18n="profile.busy">Nie przeszkadzać</option>
+                        <option value="offline" data-i18n="profile.offline">Niewidoczny</option>
                     </select>
                 </label>
                 <label class="modal-field">
-                    <span>O mnie</span>
+                    <span data-i18n="profile.bio">O mnie</span>
                     <textarea id="profile-bio-input" maxlength="240" rows="4"></textarea>
                 </label>
             </div>
             <div class="modal-foot">
-                <button type="button" class="btn btn-subtle" data-close="profile-modal">Anuluj</button>
-                <button type="submit" class="btn btn-accent">Zapisz profil</button>
+                <button type="button" class="btn btn-subtle" data-close="profile-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button type="submit" class="btn btn-accent" data-i18n="profile.save">Zapisz profil</button>
             </div>
         </form>
     </div>
@@ -207,21 +207,21 @@
     <div id="social-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <div class="modal-box social-modal-box">
             <div class="modal-head">
-                <span>Znajomi i zablokowani</span>
+                <span data-i18n="social.title">Znajomi i zablokowani</span>
                 <button type="button" class="link-btn modal-close" data-close="social-modal" title="Zamknij" aria-label="Zamknij">×</button>
             </div>
             <div class="modal-body social-modal-body">
                 <section>
-                    <h3>Znajomi</h3>
+                    <h3 data-i18n="social.friends">Znajomi</h3>
                     <div id="friends-list" class="social-list"></div>
                 </section>
                 <section>
-                    <h3>Zablokowani</h3>
+                    <h3 data-i18n="social.blocked">Zablokowani</h3>
                     <div id="blocked-list" class="social-list"></div>
                 </section>
             </div>
             <div class="modal-foot">
-                <button type="button" class="btn btn-subtle" data-close="social-modal">Zamknij</button>
+                <button type="button" class="btn btn-subtle" data-close="social-modal" data-i18n="btn.close">Zamknij</button>
             </div>
         </div>
     </div>
@@ -446,7 +446,7 @@
                         </label>
                         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-dim);">
                             <input id="set-auto-reconnect" type="checkbox" checked />
-                            <span>Automatycznie łącz ponownie po utracie połączenia</span>
+                            <span data-i18n="settings.autoReconnect">Automatycznie łącz ponownie po utracie połączenia</span>
                         </label>
                         <div class="modal-field">
                             <div class="slider-head">
@@ -568,29 +568,29 @@
     <div id="admin-panel-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
         <div class="modal-box admin-panel-box">
             <div class="modal-head">
-                <span>Panel administratora</span>
+                <span data-i18n="admin.panelTitle">Panel administratora</span>
                 <button type="button" class="link-btn modal-close" data-close="admin-panel-modal" title="Zamknij" aria-label="Zamknij">×</button>
             </div>
             <div class="modal-body admin-panel-body">
                 <section class="admin-panel-section">
-                    <h3>Role użytkowników</h3>
+                    <h3 data-i18n="admin.rolesTitle">Role użytkowników</h3>
                     <div id="admin-user-role-list" class="admin-role-list"></div>
                 </section>
                 <section class="admin-panel-section">
-                    <h3>Uprawnienia kanałów</h3>
+                    <h3 data-i18n="admin.channelsTitle">Uprawnienia kanałów</h3>
                     <div id="admin-channel-role-list" class="admin-role-list"></div>
                 </section>
                 <section class="admin-panel-section admin-audit-section">
-                    <h3>Audyt działań</h3>
+                    <h3 data-i18n="admin.auditTitle">Audyt działań</h3>
                     <div id="admin-audit-list" class="admin-role-list"></div>
                     <div id="server-update-status" class="muted-label"></div>
                 </section>
             </div>
             <div class="modal-foot">
-                <button type="button" class="btn btn-accent" id="admin-panel-new-channel">+ Nowy kanał lub podkanał</button>
-                <button type="button" class="btn btn-danger" id="rotate-admin-token-btn">Rotuj token ownera</button>
-                <button type="button" class="btn btn-subtle" id="check-server-update-btn">Aktualizuj serwer</button>
-                <button type="button" class="btn btn-subtle" data-close="admin-panel-modal">Zamknij</button>
+                <button type="button" class="btn btn-accent" id="admin-panel-new-channel" data-i18n="admin.newChannel">+ Nowy kanał lub podkanał</button>
+                <button type="button" class="btn btn-danger" id="rotate-admin-token-btn" data-i18n="admin.rotateToken">Rotuj token ownera</button>
+                <button type="button" class="btn btn-subtle" id="check-server-update-btn" data-i18n="admin.updateServer">Aktualizuj serwer</button>
+                <button type="button" class="btn btn-subtle" data-close="admin-panel-modal" data-i18n="btn.close">Zamknij</button>
             </div>
         </div>
     </div>
@@ -621,27 +621,27 @@
                     </label>
                 </div>
                 <label class="modal-field">
-                    <span>Minimalna rola</span>
+                    <span data-i18n="channel.minRole">Minimalna rola</span>
                     <select id="ch-role-input">
-                        <option value="user">Wszyscy</option>
-                        <option value="moderator">Moderator</option>
-                        <option value="administrator">Administrator</option>
-                        <option value="owner">Właściciel</option>
+                        <option value="user" data-i18n="channel.roleAll">Wszyscy</option>
+                        <option value="moderator" data-i18n="admin.roleModerator">Moderator</option>
+                        <option value="administrator" data-i18n="admin.roleAdministrator">Administrator</option>
+                        <option value="owner" data-i18n="admin.roleOwner">Właściciel</option>
                     </select>
                 </label>
                 <label class="modal-field">
-                    <span>Kategoria / kanał nadrzędny</span>
+                    <span data-i18n="channel.parent">Kategoria / kanał nadrzędny</span>
                     <select id="ch-parent-input">
-                        <option value="">Bez kategorii</option>
+                        <option value="" data-i18n="channel.noParent">Bez kategorii</option>
                     </select>
                 </label>
                 <div class="permission-grid">
-                    <label><input id="perm-can-join" type="checkbox" checked /> Wchodzenie</label>
-                    <label><input id="perm-can-speak" type="checkbox" checked /> Mówienie</label>
-                    <label><input id="perm-can-chat" type="checkbox" checked /> Pisanie</label>
-                    <label><input id="perm-can-mute" type="checkbox" /> Wyciszanie</label>
-                    <label><input id="perm-can-move" type="checkbox" /> Przenoszenie</label>
-                    <label><input id="perm-can-manage" type="checkbox" /> Zarządzanie</label>
+                    <label><input id="perm-can-join" type="checkbox" checked /><span data-i18n="channel.joinPermission">Wchodzenie</span></label>
+                    <label><input id="perm-can-speak" type="checkbox" checked /><span data-i18n="channel.speakPermission">Mówienie</span></label>
+                    <label><input id="perm-can-chat" type="checkbox" checked /><span data-i18n="channel.chatPermission">Pisanie</span></label>
+                    <label><input id="perm-can-mute" type="checkbox" /><span data-i18n="channel.mutePermission">Wyciszanie</span></label>
+                    <label><input id="perm-can-move" type="checkbox" /><span data-i18n="channel.movePermission">Przenoszenie</span></label>
+                    <label><input id="perm-can-manage" type="checkbox" /><span data-i18n="channel.managePermission">Zarządzanie</span></label>
                 </div>
             </div>
             <div class="modal-foot">
@@ -696,7 +696,7 @@
                     <input id="pw-input" type="password" required />
                 </label>
                 <label class="modal-field">
-                    <span>Kod zaproszenia (opcjonalnie)</span>
+                    <span data-i18n="channel.inviteCodeOptional">Kod zaproszenia (opcjonalnie)</span>
                     <input id="invite-code-input" type="text" autocomplete="off" />
                 </label>
             </div>

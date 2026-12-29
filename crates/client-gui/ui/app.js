@@ -615,7 +615,7 @@ function openSettingsModal() {
     syncSettingsUi();
     if (state.autoReconnect && els.serverInput.value.trim()) {
         if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
-        pushLocalLog("info", "Utracono połączenie — ponowne łączenie za 3 sekundy…");
+        pushLocalLog("info", t("reconnect.notice"));
         state.reconnectTimer = setTimeout(() => {
             state.reconnectTimer = null;
             doConnect(findFavorite(state.serverAddr)?.fingerprint || null);
@@ -657,7 +657,7 @@ function addFriend(user) {
         nick: user.nick,
     });
     saveSocialLists();
-    pushLocalLog("ok", `Dodano ${user.nick} do znajomych.`);
+    pushLocalLog("ok", t("social.friendAdded", { nick: user.nick }));
 }
 
 function unblockIdentity(identityId) {
@@ -669,7 +669,7 @@ function toggleBlocked(user) {
     if (!user?.identityId) return;
     if (isBlocked(user.identityId)) {
         unblockIdentity(user.identityId);
-        pushLocalLog("ok", `Odblokowano ${user.nick}.`);
+        pushLocalLog("ok", t("social.userUnblocked", { nick: user.nick }));
     } else {
         state.blocked.push({
             identityId: user.identityId,
@@ -677,7 +677,7 @@ function toggleBlocked(user) {
         });
         setPeerGain(user.userId, 0);
         saveSocialLists();
-        pushLocalLog("ok", `Zablokowano ${user.nick} lokalnie.`);
+        pushLocalLog("ok", t("social.userBlocked", { nick: user.nick }));
     }
 }
 
@@ -702,7 +702,7 @@ function renderSocialLists() {
         if (items.length === 0) {
             const empty = document.createElement("span");
             empty.className = "muted-label";
-            empty.textContent = "Lista jest pusta.";
+            empty.textContent = t("social.empty");
             container.appendChild(empty);
             return;
         }
@@ -714,7 +714,7 @@ function renderSocialLists() {
             const remove = document.createElement("button");
             remove.type = "button";
             remove.className = "btn btn-subtle";
-            remove.textContent = blocked ? "Odblokuj" : "Usuń";
+            remove.textContent = blocked ? t("social.unblock") : t("social.remove");
             remove.addEventListener("click", () => {
                 if (blocked) unblockIdentity(item.identityId);
                 else {
@@ -744,7 +744,7 @@ els.profileForm.addEventListener("submit", (e) => {
         state.nick = state.profile.name;
     }
     els.profileModal.classList.add("hidden");
-    pushLocalLog("ok", "Profil zapisano.");
+    pushLocalLog("ok", t("profile.saved"));
     renderTopbar();
     renderDetails(true);
 });
@@ -932,20 +932,24 @@ function openAdminPanel() {
         for (const role of ["user", "moderator", "administrator"]) {
             const option = document.createElement("option");
             option.value = role;
-            option.textContent = role === "user" ? "Użytkownik" : role === "moderator" ? "Moderator" : "Administrator";
+            option.textContent = role === "user"
+                ? t("admin.roleUser")
+                : role === "moderator"
+                    ? t("admin.roleModerator")
+                    : t("admin.roleAdministrator");
             option.selected = (user.role || (user.isAdmin ? "administrator" : "user")) === role;
             select.appendChild(option);
         }
         if (state.role === "owner") {
             const ownerOption = document.createElement("option");
             ownerOption.value = "owner";
-            ownerOption.textContent = "Właściciel";
+            ownerOption.textContent = t("admin.roleOwner");
             ownerOption.selected = user.role === "owner";
             select.appendChild(ownerOption);
         }
         select.disabled = state.role !== "owner";
         select.addEventListener("change", () => {
-            if (!window.confirm(`Zmienić rolę użytkownika ${user.nick} na ${select.value}?`)) {
+            if (!window.confirm(t("admin.confirmRoleChange", { nick: user.nick, role: select.value }))) {
                 openAdminPanel();
                 return;
             }
@@ -967,17 +971,17 @@ function openAdminPanel() {
         const edit = document.createElement("button");
         edit.type = "button";
         edit.className = "btn btn-subtle";
-        edit.textContent = "Edycja";
+        edit.textContent = t("admin.edit");
         edit.addEventListener("click", () => openChannelEditModal(channel));
         const permissions = document.createElement("button");
         permissions.type = "button";
         permissions.className = "btn btn-subtle";
-        permissions.textContent = "Uprawnienia";
+        permissions.textContent = t("admin.permissions");
         permissions.addEventListener("click", () => openChannelPermissionsModal(channel));
         const invite = document.createElement("button");
         invite.type = "button";
         invite.className = "btn btn-accent";
-        invite.textContent = "Zaproś";
+        invite.textContent = t("admin.invite");
         invite.addEventListener("click", () => createChannelInvite(channel));
         row.append(name, edit, permissions, invite);
         els.adminChannelRoleList.appendChild(row);
@@ -985,7 +989,7 @@ function openAdminPanel() {
     els.adminAuditList.innerHTML = "";
     const auditHint = document.createElement("span");
     auditHint.className = "muted-label";
-    auditHint.textContent = "Pełny audyt działań jest zapisywany na serwerze w admin_audit.json.";
+    auditHint.textContent = t("admin.auditHint");
     els.adminAuditList.appendChild(auditHint);
     els.adminPanelModal.classList.remove("hidden");
 }
@@ -1019,8 +1023,8 @@ function openChannelEditModal(channel) {
 }
 
 async function createChannelInvite(channel) {
-    const maxUses = Math.max(1, Math.min(100, Number(window.prompt("Limit użyć zaproszenia:", "1")) || 1));
-    const expiresHours = Math.max(0, Number(window.prompt("Ważność zaproszenia w godzinach (0 = bez limitu):", "24")) || 0);
+    const maxUses = Math.max(1, Math.min(100, Number(window.prompt(t("channel.inviteUsesPrompt"), "1")) || 1));
+    const expiresHours = Math.max(0, Number(window.prompt(t("channel.inviteHoursPrompt"), "24")) || 0);
     try {
         await invoke?.("create_channel_invite", {
             roomId: channel.id,
@@ -1269,13 +1273,13 @@ function buildContextMenuForRow(kind, id) {
         if (state.isAdmin) {
             items.push({ sep: true });
             items.push({ label: t("ctx.newChannel"), action: openChannelModal });
-            items.push({ label: "Nowy podkanał", action: () => openChannelModal(ch.id) });
+            items.push({ label: t("channel.newSubchannel"), action: () => openChannelModal(ch.id) });
             if (!ch.isDefault) {
                 items.push({
                     label: t("btn.deleteChannel"),
                     danger: true,
                     action: () => {
-                        if (!window.confirm(`Usunąć kanał "${ch.name}"?`)) return;
+                        if (!window.confirm(t("admin.confirmDeleteChannel", { name: ch.name }))) return;
                         invoke?.("delete_channel", { roomId: ch.id }).catch((e) =>
                             pushLocalLog("err", String(e))
                         );
@@ -1312,7 +1316,7 @@ function buildContextMenuForRow(kind, id) {
                 label: t("ctx.poke"),
                 action: () => {
                     if (isBlocked(u.identityId)) {
-                        pushLocalLog("info", "Ten użytkownik jest zablokowany.");
+                        pushLocalLog("info", t("social.blockedNotice"));
                         return;
                     }
                     window.pokeUser?.(u.userId, u.nick);
@@ -1323,45 +1327,45 @@ function buildContextMenuForRow(kind, id) {
                 ? { label: t("ctx.muteLocal"), action: () => setPeerGain(u.userId, 0) }
                 : { label: t("ctx.resetVolume"), action: () => setPeerGain(u.userId, 1.0) },
             findFriend(u.identityId)
-                ? { label: "Usuń ze znajomych", action: () => {
+                ? { label: t("social.removeFriend"), action: () => {
                     state.friends = state.friends.filter((item) => item.identityId !== u.identityId);
                     saveSocialLists();
                 } }
-                : { label: "Dodaj do znajomych", action: () => addFriend(u) },
+                : { label: t("social.addFriend"), action: () => addFriend(u) },
             isBlocked(u.identityId)
-                ? { label: "Odblokuj użytkownika", action: () => toggleBlocked(u) }
-                : { label: "Zablokuj użytkownika", danger: true, action: () => toggleBlocked(u) },
+                ? { label: t("social.unblockUser"), action: () => toggleBlocked(u) }
+                : { label: t("social.block"), danger: true, action: () => toggleBlocked(u) },
         ];
 
         if (state.isAdmin) {
             items.push({ sep: true });
             items.push({
-                label: u.muted ? "Odcisz użytkownika" : "Wycisz użytkownika",
+                label: u.muted ? t("ctx.unmuteUser") : t("ctx.muteUser"),
                 action: () => invoke?.("set_user_muted", {
                     targetUserId: u.userId,
                     muted: !u.muted,
-                    reason: "Moderacja mikrofonu",
+                    reason: t("moderation.micReason"),
                 }),
             });
             items.push({
-                label: u.deafened ? "Odglusz użytkownika" : "Ogłusz użytkownika",
+                label: u.deafened ? t("ctx.undeafenUser") : t("ctx.deafenUser"),
                 action: () => invoke?.("set_user_deafened", {
                     targetUserId: u.userId,
                     deafened: !u.deafened,
-                    reason: "Moderacja dźwięku",
+                    reason: t("moderation.audioReason"),
                 }),
             });
             items.push({
-                label: "Ostrzeż użytkownika",
+                label: t("ctx.warnUser"),
                 action: () => {
-                    const reason = window.prompt("Powód ostrzeżenia:", "")?.trim();
+                    const reason = window.prompt(t("moderation.warnPrompt"), "")?.trim();
                     if (reason) invoke?.("warn_user", { targetUserId: u.userId, reason });
                 },
             });
             items.push({
-                label: "Wstrzymaj 10 minut",
+                label: t("ctx.timeoutUser"),
                 action: () => {
-                    const reason = window.prompt("Powód timeoutu:", "")?.trim();
+                    const reason = window.prompt(t("moderation.timeoutPrompt"), "")?.trim();
                     if (reason) invoke?.("timeout_user", { targetUserId: u.userId, durationSecs: 600, reason });
                 },
             });
@@ -1392,9 +1396,9 @@ function buildContextMenuForRow(kind, id) {
             items.push({
                 label: "Role",
                 submenu: [
-                    { label: "Użytkownik", action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "user" }) },
-                    { label: "Moderator", action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "moderator" }) },
-                    { label: "Administrator", action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "administrator" }) },
+                    { label: t("admin.roleUser"), action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "user" }) },
+                    { label: t("admin.roleModerator"), action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "moderator" }) },
+                    { label: t("admin.roleAdministrator"), action: () => invoke?.("set_user_role", { targetUserId: u.userId, role: "administrator" }) },
                 ],
             });
         }
@@ -1912,8 +1916,8 @@ function renderDetails(force = false) {
 
         const grid = document.createElement("div");
         grid.className = "kv-grid";
-        kvRow(grid, "Status", state.profile.status || "online");
-        kvRow(grid, "O mnie", state.profile.bio || "Brak opisu");
+        kvRow(grid, t("profile.status"), state.profile.status || "online");
+        kvRow(grid, t("profile.bio"), state.profile.bio || t("profile.bioEmpty"));
         kvRow(grid, t("details.role"), state.isAdmin ? t("role.admin") : t("role.user"));
         kvRow(
             grid,
@@ -1949,14 +1953,14 @@ function renderDetails(force = false) {
         const profileBtn = document.createElement("button");
         profileBtn.type = "button";
         profileBtn.className = "btn btn-subtle";
-        profileBtn.textContent = "Edytuj profil";
+        profileBtn.textContent = t("profile.edit");
         profileBtn.addEventListener("click", openProfileModal);
         actions.appendChild(profileBtn);
 
         const socialBtn = document.createElement("button");
         socialBtn.type = "button";
         socialBtn.className = "btn btn-subtle";
-        socialBtn.textContent = "Znajomi i blokady";
+        socialBtn.textContent = t("social.manage");
         socialBtn.addEventListener("click", openSocialModal);
         actions.appendChild(socialBtn);
 
@@ -2092,14 +2096,14 @@ function renderDetails(force = false) {
         friendBtn.type = "button";
         friendBtn.className = "btn btn-subtle";
         if (findFriend(u.identityId)) {
-            friendBtn.textContent = "Usuń ze znajomych";
+            friendBtn.textContent = t("social.removeFriend");
             friendBtn.addEventListener("click", () => {
                 state.friends = state.friends.filter((item) => item.identityId !== u.identityId);
                 saveSocialLists();
                 renderDetails(true);
             });
         } else {
-            friendBtn.textContent = "Dodaj do znajomych";
+            friendBtn.textContent = t("social.addFriend");
             friendBtn.addEventListener("click", () => {
                 addFriend(u);
                 renderDetails(true);
@@ -2108,7 +2112,7 @@ function renderDetails(force = false) {
         const blockedBtn = document.createElement("button");
         blockedBtn.type = "button";
         blockedBtn.className = isBlocked(u.identityId) ? "btn btn-subtle" : "btn btn-danger";
-        blockedBtn.textContent = isBlocked(u.identityId) ? "Odblokuj" : "Zablokuj";
+        blockedBtn.textContent = isBlocked(u.identityId) ? t("social.unblock") : t("social.block");
         blockedBtn.addEventListener("click", () => {
             toggleBlocked(u);
             renderDetails(true);
@@ -2198,7 +2202,7 @@ function renderBottom() {
         if (filteredMsgs.length === 0) {
             const empty = document.createElement("div");
             empty.className = "log-row";
-            empty.textContent = search ? "Brak wyników wyszukiwania." : t("chat.empty");
+            empty.textContent = search ? t("chat.noSearchResults") : t("chat.empty");
             els.logList.appendChild(empty);
         }
         for (const msg of filteredMsgs) {
@@ -2219,7 +2223,7 @@ function renderBottom() {
             if (msg.deleted) {
                 const deleted = document.createElement("div");
                 deleted.className = "chat-body chat-deleted";
-                deleted.textContent = "Wiadomość usunięta";
+                deleted.textContent = t("chat.deleted");
                 box.appendChild(deleted);
             } else if (msg.text) {
                 const body = document.createElement("div");
@@ -2228,7 +2232,7 @@ function renderBottom() {
                 if (msg.edited) {
                     const edited = document.createElement("span");
                     edited.className = "chat-edited";
-                    edited.textContent = " (edytowana)";
+                    edited.textContent = t("chat.edited");
                     body.appendChild(edited);
                 }
                 box.appendChild(body);
@@ -2281,16 +2285,16 @@ function renderBottom() {
                 if (msg.senderId === state.userId || state.isAdmin) {
                     const edit = document.createElement("button");
                     edit.type = "button";
-                    edit.textContent = "Edytuj";
+                    edit.textContent = t("chat.edit");
                     edit.addEventListener("click", () => {
-                        const next = window.prompt("Edytuj wiadomość:", msg.text || "")?.trim();
+                        const next = window.prompt(t("chat.editPrompt"), msg.text || "")?.trim();
                         if (next) invoke?.("edit_chat", { messageId: msg.id, text: next });
                     });
                     const remove = document.createElement("button");
                     remove.type = "button";
-                    remove.textContent = "Usuń";
+                    remove.textContent = t("chat.delete");
                     remove.addEventListener("click", () => {
-                        if (window.confirm("Usunąć tę wiadomość?")) {
+                        if (window.confirm(t("chat.deleteConfirm"))) {
                             invoke?.("delete_chat", { messageId: msg.id });
                         }
                     });
@@ -2444,7 +2448,7 @@ els.adminPanelNewChannel.addEventListener("click", () => {
     openChannelModal();
 });
 els.rotateAdminTokenBtn.addEventListener("click", async () => {
-    if (!window.confirm("Rotacja tokenu ownera unieważni wszystkie obecne sesje autoryzacji administracyjnej. Kontynuować?")) {
+    if (!window.confirm(t("admin.confirmRotateToken"))) {
         return;
     }
     requireAdminConfirmation("rotate_admin_token", async () => {
@@ -2457,7 +2461,7 @@ els.rotateAdminTokenBtn.addEventListener("click", async () => {
 });
 els.checkServerUpdateBtn.addEventListener("click", async () => {
     if (state.serverUpdateAvailable) {
-        if (!window.confirm(`Zainstalować aktualizację serwera ${state.serverUpdateLatest} i uruchomić serwer ponownie?`)) return;
+        if (!window.confirm(t("admin.confirmServerUpdate", { version: state.serverUpdateLatest }))) return;
         requireAdminConfirmation(`apply_server_update:${state.serverUpdateLatest}`, async () => {
             try {
                 await invoke?.("apply_server_update");
@@ -2466,7 +2470,7 @@ els.checkServerUpdateBtn.addEventListener("click", async () => {
             }
         });
     } else {
-        els.serverUpdateStatus.textContent = "Sprawdzanie aktualizacji serwera…";
+        els.serverUpdateStatus.textContent = t("admin.checkingUpdate");
         try {
             await invoke?.("check_server_update");
         } catch (err) {
@@ -2845,13 +2849,13 @@ async function pollState() {
             if (els.serverUpdateStatus) {
                 els.serverUpdateStatus.textContent = state.serverUpdateMessage ||
                     (state.serverUpdateLatest
-                        ? `Wersja serwera: ${state.serverUpdateCurrent}, dostępna: ${state.serverUpdateLatest}`
+                        ? t("server.version", { current: state.serverUpdateCurrent, latest: state.serverUpdateLatest })
                         : "");
             }
             if (els.checkServerUpdateBtn) {
                 els.checkServerUpdateBtn.textContent = state.serverUpdateAvailable
-                    ? "Zainstaluj aktualizację"
-                    : "Sprawdź aktualizację";
+                    ? t("admin.installUpdate")
+                    : t("admin.checkUpdate");
             }
 
             if (!wasConnected) {

@@ -4,6 +4,12 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.1] - 2026-12-29
+- **Localization fix:**
+  - Restored English as the default UI language.
+  - Replaced newly introduced hardcoded Polish labels with English/Polish i18n entries.
+  - Added translations for profiles, friends, blocked users, moderation, channel permissions and server update controls.
+
 ## [0.5.0] - 2026-12-29
 - **Server administration:**
   - Added Owner, Administrator, Moderator and User roles.
