@@ -369,9 +369,18 @@ pub enum P2pCmd {
 pub struct P2pSessionHandle {
     pub cmd_tx: tokio::sync::mpsc::UnboundedSender<P2pCmd>,
     pub status: std::sync::Arc<std::sync::Mutex<P2pSessionStatus>>,
+    completion: tokio::sync::watch::Receiver<bool>,
 }
 
 impl P2pSessionHandle {
+    pub fn completion(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.completion.clone()
+    }
+
+    pub fn is_finished(&self) -> bool {
+        *self.completion.borrow()
+    }
+
     pub fn update_audio(&self, settings: crate::AudioSettings) {
         let _ = self.cmd_tx.send(P2pCmd::UpdateAudio(settings));
     }
@@ -406,6 +415,7 @@ pub fn spawn_p2p_session(
     const NICK_MAGIC: &[u8; 4] = b"STNK";
 
     let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<P2pCmd>();
+    let (completion_tx, completion) = tokio::sync::watch::channel(false);
     let status = std::sync::Arc::new(std::sync::Mutex::new(session.status()));
     let status_bg = status.clone();
 
@@ -414,6 +424,8 @@ pub fn spawn_p2p_session(
             .enable_all()
             .build()
         else {
+            eprintln!("[P2P] Failed to start runtime");
+            let _ = completion_tx.send(true);
             return;
         };
 
@@ -618,9 +630,11 @@ pub fn spawn_p2p_session(
             drop(in_stream);
             drop(out_stream);
         });
+        drop(rt);
+        let _ = completion_tx.send(true);
     });
 
-    P2pSessionHandle { cmd_tx, status }
+    P2pSessionHandle { cmd_tx, status, completion }
 }
 #[cfg(test)]
 mod tests {

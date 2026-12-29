@@ -110,15 +110,16 @@ pub async fn check_update() -> Result<UpdateInfo, String> {
 }
 
 #[tauri::command]
-pub async fn apply_update(app: tauri::AppHandle) -> Result<String, String> {
+pub async fn apply_update(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>) -> Result<String, String> {
     #[cfg(not(windows))]
     {
-        let _ = app;
+        let _ = (app, state);
         return Err("auto-update is only supported on Windows".into());
     }
 
     #[cfg(windows)]
     {
+        let _update_guard = crate::begin_update(&state)?;
         let info = check_update().await?;
         if !info.has_update {
             return Ok("already up to date".into());
@@ -165,6 +166,15 @@ pub async fn apply_update(app: tauri::AppHandle) -> Result<String, String> {
             target = current_exe.display()
         );
         fs::write(&bat_path, bat).map_err(|e| format!("write bat error: {e}"))?;
+
+        let completions = {
+            let lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+            lifecycle.completions.iter().chain(&lifecycle.p2p_completions).cloned().collect()
+        };
+        if let Some(session) = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            session.stop();
+        }
+        crate::disconnect_for_update(&state.session, completions, std::time::Duration::from_secs(15)).await?;
 
         Command::new("cmd.exe")
             .args(["/C", bat_path.to_str().unwrap_or("")])

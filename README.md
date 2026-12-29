@@ -43,6 +43,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 
 > **Status & Notes:**
 > * Security posture depends on your deployment — always verify SHA-256 checksums from official releases and run trusted relay endpoints.
+> * Disconnect from the current dedicated-server or P2P session before connecting in the other mode.
 
 ## Support
 

@@ -3488,7 +3488,12 @@ document.addEventListener("click", async (e) => {
         btn.style.cssText = "display:none;margin-top:8px;width:100%;padding:7px 10px;border:none;border-radius:7px;background:#dc2626;color:#fff;font-weight:600;cursor:pointer;";
 
         btn.addEventListener("click", async () => {
-            try { await callTauri("p2p_leave"); } catch (_) {}
+            try {
+                await callTauri("p2p_leave");
+            } catch (err) {
+                statusEl.textContent = t("p2p.errPrefix", { err });
+                return;
+            }
             btn.style.display = "none";
             const panel = document.getElementById("p2p-active-room-panel");
             if (panel) panel.style.display = "none";
@@ -3554,7 +3559,12 @@ document.addEventListener("click", async (e) => {
         if (sbLeaveBtn) sbLeaveBtn.textContent = t("topbar.disconnect");
 
         sbLeaveBtn?.addEventListener("click", async () => {
-            try { await callTauri("p2p_leave"); } catch (_) {}
+            try {
+                await callTauri("p2p_leave");
+            } catch (err) {
+                pushLocalLog("err", String(err));
+                return;
+            }
             box.style.display = "none";
             const pillEl = document.getElementById("tree-status-pill");
             if (pillEl) {

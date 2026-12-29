@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod updater;
+#[cfg(test)]
+mod session_tests;
 const DEFAULT_RELAY_ADDR: &str = "relay.squadtalk.eu:8799";
 
 fn resolve_relay_addr(input: &str) -> Result<std::net::SocketAddr, String> {
@@ -30,7 +32,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri::Emitter;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 const MAX_LOCAL_CHAT: usize = 100;
 const MAX_LOCAL_LOGS: usize = 40;
@@ -243,6 +245,95 @@ struct SessionSlot {
     tx: mpsc::UnboundedSender<ClientCommand>,
 }
 
+#[derive(Default)]
+struct SessionLifecycle {
+    updating: bool,
+    p2p_starting: bool,
+    completions: Vec<watch::Receiver<bool>>,
+    p2p_completions: Vec<watch::Receiver<bool>>,
+}
+
+struct UpdateGuard<'a>(&'a Mutex<SessionLifecycle>);
+
+impl Drop for UpdateGuard<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).updating = false;
+    }
+}
+
+fn begin_update(state: &AppState) -> Result<UpdateGuard<'_>, String> {
+    let mut lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    if lifecycle.updating {
+        return Err(ns("connection.updateAlreadyRunning", "An update is already in progress."));
+    }
+    if lifecycle.p2p_starting {
+        return Err(ns("connection.p2pStarting", "Wait for the P2P connection to finish starting."));
+    }
+    lifecycle.updating = true;
+    Ok(UpdateGuard(&state.session_lifecycle))
+}
+
+struct P2pStartGuard<'a>(&'a Mutex<SessionLifecycle>);
+
+impl Drop for P2pStartGuard<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).p2p_starting = false;
+    }
+}
+
+fn begin_p2p_start(lifecycle: &Mutex<SessionLifecycle>) -> Result<P2pStartGuard<'_>, String> {
+    let mut state = lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    if state.updating {
+        return Err(ns("connection.updateInProgress", "Cannot connect while an update is in progress."));
+    }
+    state.completions.retain(|completion| !*completion.borrow());
+    state.p2p_completions.retain(|completion| !*completion.borrow());
+    if !state.completions.is_empty() {
+        return Err(ns("connection.disconnectServerFirst", "Disconnect from the dedicated server or wait for it to close."));
+    }
+    if state.p2p_starting || !state.p2p_completions.is_empty() {
+        return Err(ns("connection.disconnectP2pFirst", "Disconnect from the P2P session or wait for it to close."));
+    }
+    state.p2p_starting = true;
+    Ok(P2pStartGuard(lifecycle))
+}
+
+fn ensure_server_connect_allowed(lifecycle: &mut SessionLifecycle) -> Result<(), String> {
+    if lifecycle.updating {
+        return Err(ns("connection.updateInProgress", "Cannot connect while an update is in progress."));
+    }
+    lifecycle.p2p_completions.retain(|completion| !*completion.borrow());
+    if lifecycle.p2p_starting || !lifecycle.p2p_completions.is_empty() {
+        return Err(ns("connection.disconnectP2pFirst", "Disconnect from the P2P session or wait for it to close."));
+    }
+    Ok(())
+}
+
+async fn disconnect_for_update(
+    session: &Mutex<Option<SessionSlot>>,
+    mut completions: Vec<watch::Receiver<bool>>,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    {
+        let guard = session.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = guard.as_ref() {
+            let _ = slot.tx.send(ClientCommand::Disconnect);
+        }
+    }
+    tokio::time::timeout(timeout, async {
+        for completion in &mut completions {
+            while !*completion.borrow_and_update() {
+                completion.changed().await.map_err(|_| {
+                    ns("connection.disconnectUnconfirmed", "Could not confirm that the voice session disconnected.")
+                })?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| ns("connection.disconnectTimedOut", "Timed out waiting for the voice session to disconnect."))?
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AudioDevicesDto {
@@ -385,6 +476,7 @@ struct AppState {
     next_id: Mutex<u64>,
     next_log_seq: Arc<Mutex<u64>>,
     session: Arc<Mutex<Option<SessionSlot>>>,
+    session_lifecycle: Mutex<SessionLifecycle>,
     snapshot: Arc<Mutex<GuiSnapshot>>,
     messages: Arc<Mutex<ChatSyncDto>>,
     tray_visual: Arc<Mutex<TrayVisual>>,
@@ -517,6 +609,8 @@ fn connect(
     if server_trimmed.is_empty() {
         return Err("Enter server address (e.g. 127.0.0.1:9987).".into());
     }
+    let mut lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    ensure_server_connect_allowed(&mut lifecycle)?;
 
     let identity_path = app
         .path()
@@ -537,6 +631,9 @@ fn connect(
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+    let (completion_tx, completion_rx) = watch::channel(false);
+    lifecycle.completions.retain(|completion| !*completion.borrow());
+    lifecycle.completions.push(completion_rx);
 
     {
         let mut snap = state.snapshot.lock().unwrap_or_else(|e| e.into_inner());
@@ -865,6 +962,7 @@ fn connect(
                 let _ = err_tx.send(ClientEvent::Disconnected { reason: msg });
             }
         }
+        let _ = completion_tx.send(true);
     });
 
     Ok(())
@@ -1400,6 +1498,7 @@ async fn p2p_start_host(
     has_password: bool,
     nick: Option<String>,
 ) -> Result<String, String> {
+    let _start_guard = begin_p2p_start(&state.session_lifecycle)?;
     let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
     let relay_sa = resolve_relay_addr(addr_s)?;
     let code = gen_p2p_room_code();
@@ -1409,14 +1508,14 @@ async fn p2p_start_host(
         .await
         .map_err(|e| e.to_string())?;
     let handle = client_core::p2p::spawn_p2p_session(session, true, rname, has_password, nick.unwrap_or_default());
+    state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner()).p2p_completions.push(handle.completion());
     if let Ok(la) = state.last_audio.lock() {
         handle.update_audio(la.clone());
     }
 
-    if let Ok(mut g) = state.p2p_session.lock() {
-        if let Some(old) = g.take() { old.stop(); }
-        *g = Some(handle);
-    }
+    let mut g = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(old) = g.take() { old.stop(); }
+    *g = Some(handle);
     Ok(code)
 }
 
@@ -1427,6 +1526,7 @@ async fn p2p_join_room(
     room_code: String,
     nick: Option<String>,
 ) -> Result<String, String> {
+    let _start_guard = begin_p2p_start(&state.session_lifecycle)?;
     let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
     let relay_sa = resolve_relay_addr(addr_s)?;
     let code = protocol::relay::normalize_code(&room_code);
@@ -1438,20 +1538,23 @@ async fn p2p_join_room(
         .await
         .map_err(|e| e.to_string())?;
     let handle = client_core::p2p::spawn_p2p_session(session, false, String::new(), false, nick.unwrap_or_default());
+    state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner()).p2p_completions.push(handle.completion());
     if let Ok(la) = state.last_audio.lock() {
         handle.update_audio(la.clone());
     }
 
-    if let Ok(mut g) = state.p2p_session.lock() {
-        if let Some(old) = g.take() { old.stop(); }
-        *g = Some(handle);
-    }
+    let mut g = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(old) = g.take() { old.stop(); }
+    *g = Some(handle);
     Ok(code)
 }
 
 #[tauri::command]
 fn p2p_status(state: tauri::State<'_, AppState>) -> P2pStatusDto {
-    if let Ok(g) = state.p2p_session.lock() {
+    if let Ok(mut g) = state.p2p_session.lock() {
+        if g.as_ref().is_some_and(|handle| handle.is_finished()) {
+            g.take();
+        }
         if let Some(h) = g.as_ref() {
             let st = h.snapshot();
             let tr = match st.transport {
@@ -1480,10 +1583,14 @@ fn p2p_status(state: tauri::State<'_, AppState>) -> P2pStatusDto {
 }
 
 #[tauri::command]
-fn p2p_leave(state: tauri::State<'_, AppState>) {
-    if let Ok(mut g) = state.p2p_session.lock() {
-        if let Some(old) = g.take() { old.stop(); }
+fn p2p_leave(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    if lifecycle.p2p_starting {
+        return Err(ns("connection.p2pStarting", "Wait for the P2P connection to finish starting."));
     }
+    let mut g = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(old) = g.take() { old.stop(); }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1779,6 +1886,7 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             next_id: Mutex::new(0),
             next_log_seq: Arc::new(Mutex::new(0)),
             session: Arc::new(Mutex::new(None)),
+            session_lifecycle: Mutex::new(SessionLifecycle::default()),
             snapshot: Arc::new(Mutex::new(GuiSnapshot::default())),
             messages: Arc::new(Mutex::new(ChatSyncDto::default())),
             tray_visual: Arc::new(Mutex::new(TrayVisual::Offline)),
