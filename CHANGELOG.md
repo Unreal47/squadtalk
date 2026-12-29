@@ -2,6 +2,8 @@
 
 All notable changes to SquadTalk are documented in this file.
 
+If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
+
 ## [0.4.188] - 2026-12-29
 - **Audio control wording:**
   - Replaced “Deafen / Undeafen” with clearer “Sound off / Sound on” labels in the top bar.
@@ -39,7 +41,8 @@ All notable changes to SquadTalk are documented in this file.
 
 ## [0.4.181] - 2026-12-28
 - Fix persistent centered Poke modal (#st-poke-modal) with custom reply input and Enter-to-send support.
-- Ensure outgoing, incoming, and reply Poke events (including errors) are logged in the Events tab (state.logs + renderBottom()).
+- Ensure outgoing, incoming, and reply Poke events (including errors) are logged in the Events tab (state.logs + 
+renderBottom()).
 
 ## [0.4.18] - 2026-12-28
 
