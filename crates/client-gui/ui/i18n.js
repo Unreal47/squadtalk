@@ -836,8 +836,11 @@ const BUILTIN_LOCALES = {
 // Language list is derived from the built-in locale files (_meta.name); extra
 // languages dropped next to the executable (locales/<code>.json) are merged in at startup.
 let AVAILABLE_LANGS = [];
+let EXTERNAL_LOCALES = {};
+
 function rebuildAvailableLangs() {
-    AVAILABLE_LANGS = Object.entries(BUILTIN_LOCALES)
+    const locales = { ...BUILTIN_LOCALES, ...EXTERNAL_LOCALES };
+    AVAILABLE_LANGS = Object.entries(locales)
         .map(([code, d]) => ({ code, name: (d && d._meta && d._meta.name) || code }))
         .sort((x, y) => (x.code === "en" ? 1 : y.code === "en" ? -1 : x.name.localeCompare(y.name)));
 }
@@ -876,7 +879,27 @@ async function loadLocaleFile(code) {
 }
 
 async function initI18n() {
-    i18nState.fallback = { ...flattenLocaleDict(BUILTIN_LOCALES.en), ...(await loadLocaleFile("en")) };
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.tauri?.invoke;
+    if (invoke) {
+        try {
+            const locales = await invoke("list_external_locales");
+            EXTERNAL_LOCALES = {};
+            for (const locale of locales || []) {
+                if (!locale?.code || typeof locale.content !== "string") continue;
+                try {
+                    EXTERNAL_LOCALES[locale.code] = JSON.parse(locale.content);
+                } catch { }
+            }
+            rebuildAvailableLangs();
+            window.dispatchEvent(new CustomEvent("squad:langs-available"));
+        } catch { }
+    }
+
+    i18nState.fallback = {
+        ...flattenLocaleDict(BUILTIN_LOCALES.en),
+        ...flattenLocaleDict(EXTERNAL_LOCALES.en || {}),
+        ...(await loadLocaleFile("en")),
+    };
     await setLanguage(i18nState.lang);
 }
 
@@ -884,9 +907,19 @@ async function setLanguage(code) {
     const valid = AVAILABLE_LANGS.some((l) => l.code === code) ? code : "en";
     i18nState.lang = valid;
     localStorage.setItem(LANG_KEY, valid);
-    i18nState.dict = { ...flattenLocaleDict(BUILTIN_LOCALES[valid] || {}), ...(await loadLocaleFile(valid)) };
+    i18nState.dict = {
+        ...flattenLocaleDict(BUILTIN_LOCALES[valid] || {}),
+        ...flattenLocaleDict(EXTERNAL_LOCALES[valid] || {}),
+        ...(await loadLocaleFile(valid)),
+    };
     document.documentElement.lang = valid;
     applyI18nDom();
+
+    const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.tauri?.invoke;
+    if (invoke) {
+        invoke("set_native_strings", { strings: i18nState.dict }).catch(() => { });
+    }
+
     window.dispatchEvent(new CustomEvent("squad:lang-changed", { detail: valid }));
 }
 
@@ -933,4 +966,5 @@ window.SquadI18n = {
     t,
     applyI18nDom,
     getLang: () => i18nState.lang,
+    getAvailableLangs: () => AVAILABLE_LANGS,
 };

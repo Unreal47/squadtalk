@@ -2,6 +2,12 @@
 
 All notable changes to SquadTalk are documented in this file.
 
+## [0.4.186] - 2026-12-29
+- **Language selection fix:**
+  - Exported `getAvailableLangs()` in the i18n API so the Settings language dropdown can populate built-in languages.
+  - Added external locale discovery through `list_external_locales`, including custom locale parsing and merging.
+  - Updated `setLanguage()` to apply external dictionaries and synchronized native tray/window strings.
+
 ## [0.4.184] - 2026-12-29
 - **Native, audio, and network internationalization (i18n):**
   - Added `native_strings` runtime localization (`set_native_strings` / `ns`) in `client-gui` to dynamically update tray menu items (`show`, `mute`, `deafen`, `quit`), tray tooltips, file dialog filters/titles, and the Settings window title.
