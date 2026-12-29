@@ -30,7 +30,6 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 4. **Join a room:** Connect using your relay room code (or try the **alpha** P2P invite flow) and check for new builds manually when you are ready.
 
 > **Status & Notes:**
-> * **P2P** support is currently in **alpha** — expect rough edges depending on your network/NAT setup. The **relay-to-P2P** handoff is still **WIP**.
 > * Security posture depends on your deployment — always verify SHA-256 checksums from official releases and run trusted relay endpoints.
 
 ## Support
