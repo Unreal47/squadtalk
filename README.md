@@ -8,7 +8,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 
 ## Why SquadTalk
 
-* **Fast room entry:** Join relay-backed rooms quickly without wrestling with heavy menus.
+* **Fast room entry:** Join dedicated-server rooms or use P2P invite codes without wrestling with heavy menus.
 * **Focused settings & audio:** A wide, near-fullscreen settings view inside the main window with a 2-column audio layout and an uncluttered status bar.
 * **System tray ergonomics:** Quick mute and deafen toggles right from the tray so you stay in control during matches or calls.
 * **Deliberate update flow:** Manual update checks and release-driven upgrades keep background network surprises out of your session.
@@ -16,7 +16,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 
 ## Security & Hardening
 
-* **Encrypted transport:** Voice and signaling paths are designed around modern transport security (including QUIC / TLS 1.3-class session protection where configured on the relay stack).
+* **Encrypted transport:** Relay connections use QUIC with TLS 1.3 and certificate pinning for favorites. P2P voice is end-to-end encrypted with X25519 key exchange and ChaCha20-Poly1305.
 * **Strict IPC surface:** Only explicitly registered Tauri commands are exposed to the UI, keeping native capabilities scoped instead of granting broad shell access.
 * **External URL guardrails:** Outbound links (such as support pages) are routed through a dedicated `open_external_url` handler that validates URL schemes (`http`/`https`) before invoking the OS opener, avoiding unchecked WebView navigation.
 * **Integrity & release verification:** Release pipelines pair binaries with SHA-256 checksums and version checks across workspace/crate metadata and Tauri configuration.
@@ -25,9 +25,9 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 ## Getting Started
 
 1. **Host a dedicated server:** You need a **SquadTalk server** hosted on **Windows or Linux**. Grab the server binary from **Releases** (or build it from source with `cargo build --release -p server`) and run it on a reachable machine.
-2. **Download the client:** Grab the latest desktop build or installer from **Releases** (e.g., `v0.3.5`).
+2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.4.186`).
 3. **Configure audio:** Launch **SquadTalk**, pick your input/output devices in **Settings → Audio**, and verify mute/deafen controls.
-4. **Join a room:** Connect using your relay room code (or try the **alpha** P2P invite flow) and check for new builds manually when you are ready.
+4. **Join a room:** Connect using a relay room code or create/join an end-to-end-encrypted P2P room with an invite code.
 
 > **Status & Notes:**
 > * Security posture depends on your deployment — always verify SHA-256 checksums from official releases and run trusted relay endpoints.
