@@ -2,6 +2,10 @@
 
 All notable changes to SquadTalk are documented in this file.
 
+## [0.4.188] - 2026-12-29
+- **Audio control wording:**
+  - Replaced “Deafen / Undeafen” with clearer “Sound off / Sound on” labels in the top bar.
+
 ## [0.4.187] - 2026-12-29
 - **Top-bar audio controls:**
   - Added visible action labels for muting/unmuting the microphone and deafening/undeafening incoming audio.
