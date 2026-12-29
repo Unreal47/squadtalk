@@ -4,6 +4,11 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.3] - 2026-12-29
+- Wait for voice sessions to disconnect before restarting the client for an update.
+- Prevent simultaneous dedicated-server and P2P sessions, including while connecting or disconnecting.
+- Show localized errors when a connection or update must wait for another session.
+
 ## [0.5.2] - 2026-12-29
 - **Administration fixes:**
   - Fixed owner role detection and wait for server confirmation before applying protected actions.
