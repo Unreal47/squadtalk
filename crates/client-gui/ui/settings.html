@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SquadTalk — Ustawienia</title>
+  <title data-i18n="settings.windowTitle">SquadTalk — Settings</title>
   <style>
     html, body { margin: 0; padding: 16px; background: #14171d; color: #e6e9ef; font-family: system-ui, sans-serif; }
     .box { display: flex; flex-direction: column; gap: 12px; }
@@ -15,38 +15,60 @@
 </head>
 <body>
   <div class="box">
-    <h2>Ustawienia</h2>
+    <h2 data-i18n="settings.title">Settings</h2>
     <div class="row">
       <span id="settings-app-version">—</span>
-      <button id="check-update-btn" data-action="check-update" type="button">Sprawdź aktualizacje</button>
-      <button id="apply-update-btn" data-action="apply-update" type="button" disabled>Zainstaluj aktualizację</button>
+      <button id="check-update-btn" data-action="check-update" type="button" data-i18n="update.checkBtn">Check for updates</button>
+      <button id="apply-update-btn" data-action="apply-update" type="button" data-i18n="update.applyBtn" disabled>Install update</button>
     </div>
     <div id="update-status" data-update-status role="status" aria-live="polite"></div>
   </div>
+  <script src="i18n.js"></script>
   <script>
     (function () {
+      const i18n = window.SquadI18n;
+      const tr = (key, vars) => (i18n ? i18n.t(key, vars) : key);
+      if (i18n) {
+        i18n.initI18n();
+      }
+
       const invoke = window.__TAURI__?.core?.invoke || window.__TAURI__?.tauri?.invoke;
       const verEl = document.getElementById("settings-app-version");
       const statusEl = document.getElementById("update-status");
       const applyBtn = document.getElementById("apply-update-btn");
 
       document.getElementById("check-update-btn")?.addEventListener("click", async () => {
-        if (!invoke) { if (statusEl) statusEl.textContent = "Brak __TAURI__.invoke"; return; }
-        if (statusEl) statusEl.textContent = "Sprawdzanie...";
+        if (!invoke) {
+          if (statusEl) statusEl.textContent = tr("update.noTauri");
+          return;
+        }
+        if (statusEl) statusEl.textContent = tr("update.checking");
         try {
           const info = await invoke("check_update");
           if (info?.current_version && verEl) verEl.textContent = "v" + String(info.current_version).replace(/^v/, "");
           const hasUpd = Boolean(info?.has_update ?? info?.update_available);
           if (applyBtn) applyBtn.disabled = !hasUpd;
-          if (statusEl) statusEl.textContent = hasUpd ? ("Dostępna: " + (info.latest_tag ?? info.latest_version ?? info.version ?? "")) : ("Aktualna: " + (info?.current_version ?? ""));
+          if (statusEl) {
+            const ver = info?.latest_tag ?? info?.latest_version ?? info?.version ?? "";
+            const cur = info?.current_version ? ("v" + String(info.current_version).replace(/^v/, "")) : "";
+            statusEl.textContent = hasUpd
+              ? tr("update.available", { version: ver })
+              : (cur ? tr("update.upToDateVer", { version: cur }) : tr("update.upToDate"));
+          }
         } catch (e) {
-          if (statusEl) statusEl.textContent = String(e);
+          if (statusEl) statusEl.textContent = tr("update.checkFailed", { error: String(e) });
         }
       });
 
       applyBtn?.addEventListener("click", async () => {
         if (!invoke) return;
-        try { await invoke("apply_update"); } catch (e) { if (statusEl) statusEl.textContent = String(e); }
+        if (statusEl) statusEl.textContent = tr("update.applying");
+        try {
+          await invoke("apply_update");
+          if (statusEl) statusEl.textContent = tr("update.started");
+        } catch (e) {
+          if (statusEl) statusEl.textContent = tr("update.applyFailed", { error: String(e) });
+        }
       });
     })();
   </script>

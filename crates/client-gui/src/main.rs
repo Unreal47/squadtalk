@@ -20,10 +20,30 @@ use tokio::sync::mpsc;
 const MAX_LOCAL_CHAT: usize = 100;
 const MAX_LOCAL_LOGS: usize = 40;
 struct TrayMenuItems {
+    show: MenuItem<tauri::Wry>,
     mute: MenuItem<tauri::Wry>,
     deafen: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
 }
 const TRAY_ID: &str = "main-tray";
+
+/// Tabela zlokalizowanych tekstów po stronie natywnej (tray, okna dialogowe, tytuły okien).
+/// Wypełniana przez interfejs (`set_native_strings`) przy starcie i przy zmianie języka;
+/// brakujące klucze używają angielskich wartości domyślnych podanych w miejscu użycia.
+fn native_strings() -> &'static Mutex<std::collections::HashMap<String, String>> {
+    static STRINGS: OnceLock<Mutex<std::collections::HashMap<String, String>>> = OnceLock::new();
+    STRINGS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Zwraca tekst dla klucza `key` w aktualnym języku lub `default`, gdy brak tłumaczenia.
+fn ns(key: &str, default: &str) -> String {
+    native_strings()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(key)
+        .cloned()
+        .unwrap_or_else(|| default.to_string())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrayVisual {
@@ -124,15 +144,17 @@ fn update_tray_visual(app: &AppHandle, cache: &Arc<Mutex<TrayVisual>>, next: Tra
 
     if let Some(items) = app.try_state::<TrayMenuItems>() {
         let mute_label = if is_muted {
-            "● Mic Mute: ON"
+            ns("tray.muteOn", "● Mic Mute: ON")
         } else {
-            "○ Mic Mute: OFF"
+            ns("tray.muteOff", "○ Mic Mute: OFF")
         };
         let deaf_label = if is_deaf {
-            "● Away: ON"
+            ns("tray.deafenOn", "● Away: ON")
         } else {
-            "○ Away: OFF"
+            ns("tray.deafenOff", "○ Away: OFF")
         };
+        let _ = items.show.set_text(ns("tray.show", "Show / Hide window"));
+        let _ = items.quit.set_text(ns("tray.quit", "Quit SquadTalk"));
         let _ = items.mute.set_text(mute_label);
         let _ = items.deafen.set_text(deaf_label);
     }
@@ -153,21 +175,38 @@ fn update_tray_visual(app: &AppHandle, cache: &Arc<Mutex<TrayVisual>>, next: Tra
                 _ => tray.set_icon(Some(build_tray_icon(next))),
             };
         }
-        let tip = match next {
-            TrayVisual::Offline => format!(
-                "SquadTalk — Disconnected | Mic: {} | Audio: {}",
-                if is_muted { "MUTED" } else { "ON" },
-                if is_deaf { "DEAFENED" } else { "ON" }
-            ),
-            TrayVisual::Speaking => "SquadTalk — Speaking | Mic: ON | Audio: ON".to_string(),
-            _ => format!(
-                "SquadTalk — Connected | Mic: {} | Audio: {}",
-                if is_muted { "MUTED" } else { "ON" },
-                if is_deaf { "DEAFENED" } else { "ON" }
-            ),
-        };
+        let tip = tray_tooltip(next, is_muted, is_deaf);
         let _ = tray.set_tooltip(Some(&tip));
     }
+}
+
+/// Tooltip ikony w zasobniku (zlokalizowany).
+fn tray_tooltip(visual: TrayVisual, is_muted: bool, is_deaf: bool) -> String {
+    let mic = if is_muted {
+        ns("tray.micMuted", "MUTED")
+    } else {
+        ns("tray.micOn", "ON")
+    };
+    let audio = if is_deaf {
+        ns("tray.audioDeafened", "DEAFENED")
+    } else {
+        ns("tray.audioOn", "ON")
+    };
+    let tpl = match visual {
+        TrayVisual::Offline => ns(
+            "tray.tipOffline",
+            "SquadTalk — Disconnected | Mic: {mic} | Audio: {audio}",
+        ),
+        TrayVisual::Speaking => ns(
+            "tray.tipSpeaking",
+            "SquadTalk — Speaking | Mic: {mic} | Audio: {audio}",
+        ),
+        _ => ns(
+            "tray.tipConnected",
+            "SquadTalk — Connected | Mic: {mic} | Audio: {audio}",
+        ),
+    };
+    tpl.replace("{mic}", &mic).replace("{audio}", &audio)
 }
 
 fn compute_tray_visual(connected: bool, muted: bool, deafened: bool, speaking: bool) -> TrayVisual {
@@ -1273,7 +1312,7 @@ fn open_external_url(url: String) -> Result<(), String> {
     if (!trimmed.starts_with("https://") && !trimmed.starts_with("http://"))
         || trimmed.contains(['\r', '\n', '\0'])
     {
-        return Err("Niedozwolony URL".to_string());
+        return Err("Disallowed URL".to_string());
     }
     #[cfg(target_os = "windows")]
     {
@@ -1306,9 +1345,17 @@ fn pick_wav_file() -> Result<Option<String>, String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let script = "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = 'Pliki audio (*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac)|*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac|Wszystkie pliki (*.*)|*.*'; $d.Title = 'Wybierz plik audio'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }";
+        let ps_quote = |s: String| s.replace('\'', "''");
+        let audio_label = ps_quote(ns("dialog.audioFiles", "Audio files"));
+        let all_label = ps_quote(ns("dialog.allFiles", "All files"));
+        let title = ps_quote(ns("dialog.pickAudioTitle", "Choose an audio file"));
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = '{audio_label} (*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac)|*.mp3;*.wav;*.ogg;*.flac;*.m4a;*.aac|{all_label} (*.*)|*.*'; $d.Title = '{title}'; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ [Console]::Out.Write($d.FileName) }}"
+        );
+        // Wymuszamy UTF-8 na wyjściu, żeby polskie znaki w ścieżkach i etykietach nie ulegały uszkodzeniu.
+        let script = format!("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {script}");
         let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", script])
+            .args(["-NoProfile", "-STA", "-Command", &script])
             .creation_flags(0x08000000)
             .output()
             .map_err(|e| e.to_string())?;
@@ -1320,7 +1367,7 @@ fn pick_wav_file() -> Result<Option<String>, String> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        Err("Natywne okno wyboru pliku jest aktualnie zaimplementowane dla Windows".to_string())
+        Err("The native file dialog is currently implemented for Windows only".to_string())
     }
 }
 
@@ -1380,6 +1427,75 @@ fn toggle_main_window(app: &AppHandle) {
     }
 }
 
+/// Przyjmuje od interfejsu tłumaczenia tekstów natywnych (tray, dialogi, tytuły okien)
+/// i od razu odświeża już istniejące elementy (menu zasobnika, tooltip, tytuł okna ustawień).
+#[tauri::command]
+fn set_native_strings(
+    strings: std::collections::HashMap<String, String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    {
+        let mut g = native_strings().lock().unwrap_or_else(|e| e.into_inner());
+        *g = strings;
+    }
+    let current = *state.tray_visual.lock().unwrap_or_else(|e| e.into_inner());
+    update_tray_visual(&app, &state.tray_visual, current);
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.set_title(&ns("window.settingsTitle", "SquadTalk — Settings"));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct ExternalLocale {
+    code: String,
+    content: String,
+}
+
+/// Wyszukuje dodatkowe pliki językowe (`*.json`) w katalogu `locales/` obok pliku wykonywalnego.
+/// Dzięki temu nowy język można dodać bez rekompilacji: wystarczy wrzucić plik `xx.json`.
+#[tauri::command]
+fn list_external_locales() -> Vec<ExternalLocale> {
+    const MAX_LOCALE_BYTES: u64 = 512 * 1024;
+    let mut out = Vec::new();
+    let dir = match std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("locales")))
+    {
+        Some(d) => d,
+        None => return out,
+    };
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(_) => return out,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let code = match path.file_stem().and_then(|s| s.to_str()) {
+            Some(c) => c.to_string(),
+            None => continue,
+        };
+        let valid_code = (2..=16).contains(&code.len())
+            && code
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !valid_code {
+            continue;
+        }
+        if entry.metadata().map(|m| m.len() > MAX_LOCALE_BYTES).unwrap_or(true) {
+            continue;
+        }
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            out.push(ExternalLocale { code, content });
+        }
+    }
+    out
+}
+
 fn main() {
 #[tauri::command]
 fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
@@ -1394,7 +1510,7 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
         "settings",
         tauri::WebviewUrl::App("settings.html".into()),
     )
-    .title("SquadTalk — Ustawienia")
+    .title(ns("window.settingsTitle", "SquadTalk — Settings"))
     .inner_size(680.0, 560.0)
     .resizable(true)
     .build()
@@ -1415,19 +1531,21 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             tray_visual: Arc::new(Mutex::new(TrayVisual::Offline)),
         })
         .setup(|app| {
-            let show_i = MenuItem::with_id(app, "show", "Show / Hide window", true, None::<&str>)?;
-            let mute_i = MenuItem::with_id(app, "mute", "○ Mic Mute: OFF", true, None::<&str>)?;
-            let deaf_i = MenuItem::with_id(app, "deafen", "○ Away: OFF", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "Quit SquadTalk", true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", ns("tray.show", "Show / Hide window"), true, None::<&str>)?;
+            let mute_i = MenuItem::with_id(app, "mute", ns("tray.muteOff", "○ Mic Mute: OFF"), true, None::<&str>)?;
+            let deaf_i = MenuItem::with_id(app, "deafen", ns("tray.deafenOff", "○ Away: OFF"), true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", ns("tray.quit", "Quit SquadTalk"), true, None::<&str>)?;
             app.manage(TrayMenuItems {
+                show: show_i.clone(),
                 mute: mute_i.clone(),
                 deafen: deaf_i.clone(),
+                quit: quit_i.clone(),
             });
             let menu = Menu::with_items(app, &[&show_i, &mute_i, &deaf_i, &quit_i])?;
 
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(build_tray_icon(TrayVisual::Offline))
-                .tooltip("SquadTalk — Disconnected")
+                .tooltip(tray_tooltip(TrayVisual::Offline, false, false))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -1504,6 +1622,8 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             }
         }).invoke_handler(tauri::generate_handler![
             open_settings_window,
+            set_native_strings,
+            list_external_locales,
             updater::check_update,
             updater::apply_update,
             set_tray_colors,

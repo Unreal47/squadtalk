@@ -2,6 +2,16 @@
 
 All notable changes to SquadTalk are documented in this file.
 
+## [0.4.184] - 2026-12-29
+- **Native, audio, and network internationalization (i18n):**
+  - Added `native_strings` runtime localization (`set_native_strings` / `ns`) in `client-gui` to dynamically update tray menu items (`show`, `mute`, `deafen`, `quit`), tray tooltips, file dialog filters/titles, and the Settings window title.
+  - Added `list_external_locales` Tauri command to load external `*.json` locale packs (up to 512 KB) from a `locales/` directory next to the executable.
+  - Normalized default microphone notices in `client-core` to English (`"Microphone"`, `"Switched microphone: ..."`).
+  - Translated `TransportError` variants and TLS/crypto/certificate error messages in `net` to English.
+  - Updated UI localization files and scripts (`i18n.js`, `locales/en.json`, `locales/pl.json`, `app.js`, `index.html`, `settings.html`, `theme.js`).
+- **Cross-platform compatibility:**
+  - Gated Windows-specific updater code with `#[cfg(windows)]` in `crates/client-gui/src/updater.rs` so `cargo check --workspace` passes on Linux as well.
+
 ## [0.4.183] - 2026-12-28
 
 ### Changes

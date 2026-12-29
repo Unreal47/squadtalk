@@ -557,7 +557,7 @@ pub(crate) fn open_input_stream(
 ) -> Result<(Stream, rtrb::Consumer<f32>, String, u32)> {
     let host = cpal::default_host();
     let device = pick_input_device(&host, preferred)?;
-    let dev_name = device.name().unwrap_or_else(|_| "Mikrofon".into());
+    let dev_name = device.name().unwrap_or_else(|_| "Microphone".into());
     let supported = device
         .default_input_config()
         .context("Failed to read microphone configuration")?;
@@ -1023,7 +1023,7 @@ pub async fn run_voice_session(
                                         in_stream = new_stream;
                                         mic_rx = new_rx;
                                         let _ = event_tx.send(ClientEvent::Notice(format!(
-                                            "Zmieniono mikrofon: \"{dev_name}\" ({dev_rate} Hz)"
+                                            "Switched microphone: \"{dev_name}\" ({dev_rate} Hz)"
                                         )));
                                     }
                                 }

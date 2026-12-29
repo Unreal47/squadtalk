@@ -24,33 +24,33 @@ const BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Error)]
 pub enum TransportError {
-    #[error("błąd I/O: {0}")]
+    #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("błąd protokołu: {0}")]
+    #[error("protocol error: {0}")]
     Protocol(#[from] ProtocolError),
-    #[error("błąd TLS/kryptografii: {0}")]
+    #[error("TLS/crypto error: {0}")]
     Tls(String),
-    #[error("błąd QUIC connect: {0}")]
+    #[error("QUIC connect error: {0}")]
     Connect(#[from] quinn::ConnectError),
-    #[error("błąd połączenia QUIC: {0}")]
+    #[error("QUIC connection error: {0}")]
     Connection(#[from] quinn::ConnectionError),
-    #[error("błąd zapisu strumienia: {0}")]
+    #[error("stream write error: {0}")]
     Write(#[from] quinn::WriteError),
-    #[error("błąd odczytu strumienia: {0}")]
+    #[error("stream read error: {0}")]
     Read(#[from] quinn::ReadError),
-    #[error("błąd odczytu nagłówka ramki: {0}")]
+    #[error("frame header read error: {0}")]
     ReadExact(#[from] quinn::ReadExactError),
-    #[error("strumień zamknięty przed końcem ramki")]
+    #[error("stream closed before end of frame")]
     UnexpectedEof,
-    #[error("przekroczono czas odczytu ramki (Slowloris)")]
+    #[error("frame read timed out (Slowloris)")]
     BodyTimeout,
-    #[error("błąd JSON: {0}")]
+    #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("ramka sterująca przekracza limit ({0} B)")]
+    #[error("control frame exceeds the limit ({0} B)")]
     FrameTooLarge(usize),
-    #[error("nieprawidłowy odcisk SHA-256 (oczekiwano 64 znaków hex)")]
+    #[error("invalid SHA-256 fingerprint (expected 64 hex characters)")]
     InvalidFingerprint,
-    #[error("nieprawidłowe dane uwierzytelniania Ed25519")]
+    #[error("invalid Ed25519 authentication data")]
     InvalidAuth,
 }
 
@@ -67,7 +67,7 @@ pub fn random_bytes<const N: usize>() -> Result<[u8; N], TransportError> {
     provider
         .secure_random
         .fill(&mut out)
-        .map_err(|_| TransportError::Tls("Nie udało się pobrać losowych bajtów".into()))?;
+        .map_err(|_| TransportError::Tls("Failed to obtain random bytes".into()))?;
     Ok(out)
 }
 
@@ -164,7 +164,7 @@ pub fn hash_channel_password(password: &str) -> Result<String, TransportError> {
     let mut out = [0u8; 32];
     Argon2::default()
         .hash_password_into(password.as_bytes(), &salt, &mut out)
-        .map_err(|e| TransportError::Tls(format!("Błąd Argon2id: {e}")))?;
+        .map_err(|e| TransportError::Tls(format!("Argon2id error: {e}")))?;
     Ok(format!("argon2id${}${}", hex_encode(&salt), hex_encode(&out)))
 }
 
@@ -309,7 +309,7 @@ pub fn load_or_create_server_cert(
         "localhost".to_string(),
         "127.0.0.1".to_string(),
     ])
-    .map_err(|e| TransportError::Tls(format!("Nie udało się wygenerować certyfikatu: {e}")))?;
+    .map_err(|e| TransportError::Tls(format!("Failed to generate certificate: {e}")))?;
 
     let cert_bytes = certified.cert.der().to_vec();
     let key_bytes = certified.key_pair.serialize_der();
@@ -369,7 +369,7 @@ impl ServerCertVerifier for PinOrTofuVerifier {
         if let Some(expected) = self.expected_sha256 {
             if actual != expected {
                 return Err(rustls::Error::General(
-                    "Odcisk certyfikatu TLS nie zgadza się z przypiętym w Ulubionych."
+                    "TLS certificate fingerprint does not match the one pinned in Favorites."
                         .to_string(),
                 ));
             }

@@ -1,21 +1,21 @@
 const THEME_KEY = "sc_theme_v2";
 
 const THEME_PRESETS = [
-    { id: "mint", name: "Mint", accent: "#14b8a6", speak: "#34d399" },
-    { id: "ocean", name: "Ocean", accent: "#3b82f6", speak: "#60a5fa" },
-    { id: "amber", name: "Amber", accent: "#f59e0b", speak: "#fbbf24" },
-    { id: "crimson", name: "Crimson", accent: "#ef4444", speak: "#f87171" },
-    { id: "violet", name: "Violet", accent: "#8b5cf6", speak: "#a78bfa" },
+    { id: "mint", name: "Mint", i18nKey: "theme.mint", accent: "#14b8a6", speak: "#34d399" },
+    { id: "ocean", name: "Ocean", i18nKey: "theme.ocean", accent: "#3b82f6", speak: "#60a5fa" },
+    { id: "amber", name: "Amber", i18nKey: "theme.amber", accent: "#f59e0b", speak: "#fbbf24" },
+    { id: "crimson", name: "Crimson", i18nKey: "theme.crimson", accent: "#ef4444", speak: "#f87171" },
+    { id: "violet", name: "Violet", i18nKey: "theme.violet", accent: "#8b5cf6", speak: "#a78bfa" },
 ];
 
 const BG_PRESETS = [
-    { id: "midnight", name: "Midnight", bg: "#0f131a", elev: "#151b24", panel: "#1a212d" },
-    { id: "oled", name: "OLED Black", bg: "#050608", elev: "#0c0f14", panel: "#141922" },
-    { id: "charcoal", name: "Charcoal", bg: "#18181b", elev: "#202024", panel: "#27272a" },
-    { id: "navy", name: "Deep Navy", bg: "#0b1120", elev: "#111827", panel: "#1e293b" },
-    { id: "forest", name: "Forest", bg: "#0c1412", elev: "#121e1b", panel: "#192925" },
-    { id: "light", name: "Light", bg: "#f1f5f9", elev: "#ffffff", panel: "#e2e8f0" },
-    { id: "warm-light", name: "Warm Light", bg: "#f5f5f4", elev: "#fafaf9", panel: "#e7e5e4" },
+    { id: "midnight", name: "Midnight", i18nKey: "theme.bgMidnight", bg: "#0f131a", elev: "#151b24", panel: "#1a212d" },
+    { id: "oled", name: "OLED Black", i18nKey: "theme.bgOled", bg: "#050608", elev: "#0c0f14", panel: "#141922" },
+    { id: "charcoal", name: "Charcoal", i18nKey: "theme.bgCharcoal", bg: "#18181b", elev: "#202024", panel: "#27272a" },
+    { id: "navy", name: "Deep Navy", i18nKey: "theme.bgNavy", bg: "#0b1120", elev: "#111827", panel: "#1e293b" },
+    { id: "forest", name: "Forest", i18nKey: "theme.bgForest", bg: "#0c1412", elev: "#121e1b", panel: "#192925" },
+    { id: "light", name: "Light", i18nKey: "theme.bgLight", bg: "#f1f5f9", elev: "#ffffff", panel: "#e2e8f0" },
+    { id: "warm-light", name: "Warm Light", i18nKey: "theme.bgWarmLight", bg: "#f5f5f4", elev: "#fafaf9", panel: "#e7e5e4" },
 ];
 
 function isLightHex(hex) {
@@ -152,7 +152,8 @@ function initThemeAndLanguage() {
             btn.type = "button";
             btn.className = "theme-swatch";
             btn.dataset.preset = p.id;
-            btn.innerHTML = `<span class="swatch-dot" style="background:${p.accent}"></span><span>${p.name}</span>`;
+            const lbl = window.SquadI18n ? window.SquadI18n.t(p.i18nKey) : p.name;
+            btn.innerHTML = `<span class="swatch-dot" style="background:${p.accent}"></span><span data-i18n="${p.i18nKey}">${lbl}</span>`;
             btn.addEventListener("click", () => {
                 applyTheme({ preset: p.id, accent: p.accent, speak: p.speak });
             });
@@ -167,7 +168,8 @@ function initThemeAndLanguage() {
             btn.type = "button";
             btn.className = "theme-swatch";
             btn.dataset.bgPreset = b.id;
-            btn.innerHTML = `<span class="swatch-dot" style="background:${b.bg};border:1px solid rgba(255,255,255,0.25)"></span><span>${b.name}</span>`;
+            const lbl = window.SquadI18n ? window.SquadI18n.t(b.i18nKey) : b.name;
+            btn.innerHTML = `<span class="swatch-dot" style="background:${b.bg};border:1px solid rgba(255,255,255,0.25)"></span><span data-i18n="${b.i18nKey}">${lbl}</span>`;
             btn.addEventListener("click", () => {
                 applyTheme({ bgPreset: b.id, bg: b.bg, elev: b.elev, panel: b.panel });
             });
@@ -210,15 +212,20 @@ function initThemeAndLanguage() {
     initSettingsTabs();
 
     if (langSelect && window.SquadI18n) {
-        langSelect.innerHTML = "";
-        for (const l of window.SquadI18n.AVAILABLE_LANGS) {
-            const opt = document.createElement("option");
-            opt.value = l.code;
-            opt.textContent = l.name;
-            langSelect.appendChild(opt);
-        }
-        window.SquadI18n.initI18n().then(() => {
+        const fillLangSelect = () => {
+            langSelect.innerHTML = "";
+            for (const l of window.SquadI18n.getAvailableLangs()) {
+                const opt = document.createElement("option");
+                opt.value = l.code;
+                opt.textContent = l.name;
+                langSelect.appendChild(opt);
+            }
             langSelect.value = window.SquadI18n.getLang();
+        };
+        fillLangSelect();
+        window.addEventListener("squad:langs-available", fillLangSelect);
+        window.SquadI18n.initI18n().then(() => {
+            fillLangSelect();
         });
         langSelect.addEventListener("change", () => {
             window.SquadI18n.setLanguage(langSelect.value);

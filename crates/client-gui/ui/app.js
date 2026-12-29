@@ -58,7 +58,7 @@ function applyAvatarElement(el, nick, seed, imageUrl = "") {
         const img = document.createElement("img");
         img.className = "avatar-img";
         img.src = imageUrl;
-        img.alt = nick || "Awatar";
+        img.alt = nick || t("user.avatarAlt");
         el.appendChild(img);
     } else {
         el.style.background = avatarColor(seed || nick);
@@ -118,24 +118,24 @@ const DEFAULT_AUDIO = {
     sfxScopeChannelOnly: true,
 };
 
-const VK_LABELS = {
-    0x04: "Middle Mouse",
-    0x05: "Mouse 4",
-    0x06: "Mouse 5",
-    0x09: "Tab",
-    0x14: "Caps Lock",
-    0x20: "Spacja",
-    0xa0: "Lewy Shift",
-    0xa1: "Prawy Shift",
-    0xa2: "Lewy Ctrl",
-    0xa3: "Prawy Ctrl",
-    0xa4: "Lewy Alt",
-    0xa5: "Prawy Alt",
-    0xc0: "~ (Tylda)",
+const VK_LABEL_KEYS = {
+    0x04: "key.middleMouse",
+    0x05: "key.mouse4",
+    0x06: "key.mouse5",
+    0x09: "key.tab",
+    0x14: "key.capsLock",
+    0x20: "key.space",
+    0xa0: "key.leftShift",
+    0xa1: "key.rightShift",
+    0xa2: "key.leftCtrl",
+    0xa3: "key.rightCtrl",
+    0xa4: "key.leftAlt",
+    0xa5: "key.rightAlt",
+    0xc0: "key.tilde",
 };
 
 function vkLabel(vk) {
-    if (VK_LABELS[vk]) return VK_LABELS[vk];
+    if (VK_LABEL_KEYS[vk]) return t(VK_LABEL_KEYS[vk]);
     if (vk >= 0x41 && vk <= 0x5a) return String.fromCharCode(vk);
     if (vk >= 0x30 && vk <= 0x39) return String.fromCharCode(vk);
     if (vk >= 0x70 && vk <= 0x7b) return `F${vk - 0x6f}`;
@@ -371,6 +371,10 @@ function saveAndSyncAudio() {
 }
 
 function ensurePttOption(vk) {
+    for (const o of Array.from(els.setPttSelect.options)) {
+        const num = Number(o.value);
+        if (num) o.textContent = vkLabel(num);
+    }
     const val = String(vk);
     let opt = Array.from(els.setPttSelect.options).find((o) => o.value === val);
     if (!opt) {
@@ -530,7 +534,7 @@ function findFavorite(addr) {
 
 function toggleCurrentFavorite() {
     const addr = els.serverInput.value.trim();
-    const nick = els.nickInput.value.trim() || "Gracz";
+    const nick = els.nickInput.value.trim() || t("user.defaultNick");
     if (!addr) return;
     const idx = state.favorites.findIndex((f) => f.addr.toLowerCase() === addr.toLowerCase());
     if (idx >= 0) {
@@ -542,7 +546,7 @@ function toggleCurrentFavorite() {
             nick,
             fingerprint: state.connected && state.serverAddr === addr ? state.fingerprint : "", password: els.savePasswordChk?.checked ? (els.serverPasswordInput?.value || "").trim() : "",
         });
-        pushLocalLog("ok", `Dodano ${addr} do Ulubionych.`);
+        pushLocalLog("ok", t("log.favAdded", { addr }));
     }
     saveFavorites();
 }
@@ -658,7 +662,7 @@ function openModModal(mode, user) {
     state.pendingModAction = { mode, userId: user.userId };
     els.kickTitle.textContent =
         mode === "ban"
-            ? `Zbanuj: ${user.nick} (#${user.userId})`
+            ? t("modal.banTitle", { nick: user.nick, id: user.userId })
             : t("modal.kickTitle", { nick: user.nick, id: user.userId });
     if (els.kickSubmitBtn) {
         els.kickSubmitBtn.textContent = mode === "ban" ? t("btn.banPermanent") : t("btn.kick");
@@ -782,18 +786,18 @@ function buildContextMenuForRow(kind, id) {
         const items = [];
         if (state.connected) {
             if (state.fingerprint) {
-                items.push({ label: "Przypnij odcisk TLS w Ulubionych", action: pinCurrentServer });
+                items.push({ label: t("ctx.pinTls"), action: pinCurrentServer });
                 items.push({
-                    
+                    label: t("ctx.copyTls"),
                     action: () => {
                         navigator.clipboard?.writeText(state.fingerprint);
-                        pushLocalLog("ok", "Skopiowano odcisk TLS do schowka.");
+                        pushLocalLog("ok", t("log.copiedTls"));
                     },
                 });
             }
             if (!state.isAdmin) {
                 items.push({ sep: true });
-                items.push({ label: (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…", action: openAdminModal });
+                items.push({ label: t("ctx.authorizeAdmin"), action: openAdminModal });
             } else {
                 items.push({ sep: true });
                 items.push({ label: t("ctx.newChannel"), action: openChannelModal });
@@ -803,7 +807,7 @@ function buildContextMenuForRow(kind, id) {
         } else {
             items.push({ label: t("ctx.connectServer"), action: () => doConnect() });
         }
-        return { title: state.connected ? (state.serverName || state.serverAddr) : "Serwer", items };
+        return { title: state.connected ? (state.serverName || state.serverAddr) : t("details.kindServer"), items };
     }
 
     if (kind === "channel") {
@@ -844,16 +848,13 @@ function buildContextMenuForRow(kind, id) {
         const items = [
             { label: state.muted ? t("ctx.unmuteMic") : t("ctx.muteMic"), action: toggleMute },
             { label: state.deafened ? t("ctx.undeafen") : t("ctx.deafen"), action: toggleDeafen },
-            { label: (window.SquadI18n?.getLang?.() === "pl") ? "Ustawienia audio / PTT…" : "Audio / PTT settings…", action: openSettingsModal },
-            
-                
-
+            { label: t("ctx.audioSettings"), action: openSettingsModal },
         ];
         if (!state.isAdmin) {
             items.push({ sep: true });
-            items.push({ label: (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…", action: openAdminModal });
+            items.push({ label: t("ctx.authorizeAdmin"), action: openAdminModal });
         }
-        return { title: `${state.nick} (Ty)`, items };
+        return { title: `${state.nick} (${t("user.you")})`, items };
     }
 
     if (kind === "peer") {
@@ -861,14 +862,11 @@ function buildContextMenuForRow(kind, id) {
         if (!u) return null;
         const currentGain = state.savedGains.get(u.userId) ?? 1.0;
         const items = [
-            { label: (window.SquadI18n?.getLang?.() === "pl") ? "Zaczep (Poke)" : "Poke", action: () => window.pokeUser?.(u.userId, u.nick) },
+            { label: t("ctx.poke"), action: () => window.pokeUser?.(u.userId, u.nick) },
             { sep: true },
             currentGain > 0
-                ? { label: (window.SquadI18n?.getLang?.() === "pl") ? "Wycisz u mnie (0%)" : "Mute for me (0%)", action: () => setPeerGain(u.userId, 0) }
+                ? { label: t("ctx.muteLocal"), action: () => setPeerGain(u.userId, 0) }
                 : { label: t("ctx.resetVolume"), action: () => setPeerGain(u.userId, 1.0) },
-            {
-               
-            },
         ];
 
         if (state.isAdmin) {
@@ -888,7 +886,7 @@ function buildContextMenuForRow(kind, id) {
                 action: () => openModModal("kick", u),
             });
             items.push({
-                label: "Zbanuj…",
+                label: t("ctx.banFromServer"),
                 danger: true,
                 action: () => openModModal("ban", u),
             });
@@ -955,20 +953,20 @@ function renderTopbar() {
 
     els.adminBtn.classList.toggle("hidden", !state.connected);
     els.adminBtn.classList.toggle("admin-granted", state.isAdmin);
-    els.adminBtnLabel.textContent = state.isAdmin ? "Admin ✓" : "Admin";
+    els.adminBtnLabel.textContent = state.isAdmin ? `${t("topbar.admin")} ✓` : t("topbar.admin");
     els.adminBtn.title = state.isAdmin
         ? t("status.adminActive")
-        : "Zaloguj jako administrator (podaj token)";
+        : t("topbar.adminTitle");
 
     els.muteBtn.classList.toggle("active", state.muted);
     els.deafenBtn.classList.toggle("active", state.deafened);
     els.newChannelBtn.classList.toggle("hidden", !state.connected || !state.isAdmin);
-    els.treePill.textContent = state.connected ? "Online" : "Offline";
+    els.treePill.textContent = state.connected ? t("tree.online") : t("tree.offline");
     els.treePill.className = state.connected ? "pill pill-on" : "pill pill-off";
 
     els.statusDot.classList.toggle("online", state.connected);
     els.statusText.textContent = state.connected
-        ? `${t("status.connectedShort")}: ${state.serverAddr} · ${state.nick}${state.isAdmin ? " [Admin]" : ""}`
+        ? `${t("status.connected", { server: state.serverAddr, nick: state.nick })}${state.isAdmin ? ` [${t("topbar.admin")}]` : ""}`
         : state.connecting
             ? t("status.connectingTo", { server: els.serverInput.value })
             : t("status.disconnected");
@@ -1244,11 +1242,12 @@ function renderDetails(force = false) {
 
         const grid = document.createElement("div");
         grid.className = "kv-grid";
-        kvRow(grid, "Status", state.connected ? "Online" : "Offline");
+        kvRow(grid, t("details.status"), state.connected ? t("tree.online") : t("tree.offline"));
         kvRow(grid, t("details.codec"), "Opus Voice · 48 kHz (Auto-Resample)");
         if (state.connected) {
             kvRow(grid, t("details.yourRole"), state.isAdmin ? t("role.adminKey") : t("role.user"));
-            kvRow(grid, t("details.usersOnline"), state.maxClients > 0 ? `${state.users.length} / ${state.maxClients}` : String(state.users.length)); if (state.serverInfo) kvRow(grid, "Info", state.serverInfo);
+            kvRow(grid, t("details.usersOnline"), state.maxClients > 0 ? `${state.users.length} / ${state.maxClients}` : String(state.users.length));
+            if (state.serverInfo) kvRow(grid, t("details.info"), state.serverInfo);
             kvRow(grid, t("details.channelsCount"), String(state.channels.length));
         }
         card.appendChild(grid);
@@ -1261,17 +1260,15 @@ function renderDetails(force = false) {
                 const pinBtn = document.createElement("button");
                 pinBtn.type = "button";
                 pinBtn.className = "btn btn-accent";
-                pinBtn.textContent = "Przypnij w Ulubionych";
+                pinBtn.textContent = t("btn.pinFavorite");
                 pinBtn.addEventListener("click", pinCurrentServer);
-
-               
             }
 
             if (!state.isAdmin) {
                 const admBtn = document.createElement("button");
                 admBtn.type = "button";
                 admBtn.className = "btn btn-subtle";
-                admBtn.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…";
+                admBtn.textContent = t("btn.authorizeAdmin");
                 admBtn.addEventListener("click", openAdminModal);
                 actions.appendChild(admBtn);
             }
@@ -1392,20 +1389,20 @@ function renderDetails(force = false) {
         kvRow(grid, t("details.role"), state.isAdmin ? t("role.admin") : t("role.user"));
         kvRow(
             grid,
-            "Tryb nadawania",
+            t("audio.txMode"),
             state.audio.pttEnabled
-                ? `Push-to-Talk (${vkLabel(state.audio.pttVkey)})`
+                ? `${t("audio.ptt")} (${vkLabel(state.audio.pttVkey)})`
                 : t("audio.vad")
         );
         kvRow(grid, t("details.noiseSuppression"), state.audio.noiseSuppression ? t("status.enabledNs") : t("status.disabled"));
         kvRow(
             grid,
-            "Status audio",
+            t("details.audioStatus"),
             state.deafened ? t("user.deafened") : state.muted ? t("user.muted") : t("user.active")
         );
         const kLvl = document.createElement("div");
         kLvl.className = "kv-k";
-        kLvl.textContent = "Poziom mikrofonu";
+        kLvl.textContent = t("details.micLevel");
         const vLvl = document.createElement("div");
         vLvl.className = "kv-v";
         vLvl.innerHTML = '<div class="meter"><div id="self-meter-fill" class="meter-fill"></div></div>';
@@ -1417,7 +1414,7 @@ function renderDetails(force = false) {
         const setBtn = document.createElement("button");
         setBtn.type = "button";
         setBtn.className = "btn btn-subtle";
-        setBtn.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Ustawienia audio / PTT" : "Audio / PTT settings";
+        setBtn.textContent = t("btn.audioSettings");
         setBtn.addEventListener("click", openSettingsModal);
         actions.appendChild(setBtn);
 
@@ -1448,7 +1445,7 @@ function renderDetails(force = false) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "btn btn-subtle";
-            btn.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Autoryzuj jako Admin…" : "Authorize as Admin…";
+            btn.textContent = t("btn.authorizeAdmin");
             btn.addEventListener("click", openAdminModal);
             actions.appendChild(btn);
         }
@@ -1469,7 +1466,7 @@ function renderDetails(force = false) {
         const ch = getChannel(u.roomId);
         const sameRoom = u.roomId === state.roomId;
 
-        els.detailKind.textContent = "Uczestnik";
+        els.detailKind.textContent = t("details.kindUser");
         const head = document.createElement("div");
         head.className = "detail-head";
         const av = document.createElement("div");
@@ -1499,7 +1496,7 @@ function renderDetails(force = false) {
 
         kvRow(
             grid,
-            "Status",
+            t("details.status"),
             u.deafened ? t("user.deafened") : u.muted ? t("user.muted") : t("user.active")
         );
 
@@ -1580,7 +1577,7 @@ function renderDetails(force = false) {
             const banBtn = document.createElement("button");
             banBtn.type = "button";
             banBtn.className = "btn btn-danger";
-            banBtn.textContent = "Zbanuj…";
+            banBtn.textContent = t("btn.banDots");
             banBtn.addEventListener("click", () => openModModal("ban", u));
 
             actions.append(kickBtn, banBtn);
@@ -1647,7 +1644,7 @@ function renderBottom() {
                 const img = document.createElement("img");
                 img.className = "chat-img";
                 img.src = msg.imageDataUrl;
-                img.alt = msg.imageName || "Obraz";
+                img.alt = msg.imageName || t("chat.imageAlt");
                 img.addEventListener("click", () => {
                     els.lightboxImg.src = msg.imageDataUrl;
                     els.lightbox.classList.remove("hidden");
@@ -1698,11 +1695,11 @@ async function processImageFile(file) {
         }
 
         if (dataUrl.length > 2_350_000) {
-            pushLocalLog("err", "Obraz po kompresji nadal przekracza limit ~1,7 MB.");
+            pushLocalLog("err", t("log.imgTooLarge"));
             return;
         }
 
-        state.pendingImage = { dataUrl, name: file.name || "obraz.jpg" };
+        state.pendingImage = { dataUrl, name: file.name || "image.jpg" };
         els.pendingThumb.src = dataUrl;
         els.pendingName.textContent = state.pendingImage.name;
         els.pendingBar.classList.remove("hidden");
@@ -1738,7 +1735,7 @@ async function doConnect(overridePin = null) {
         return;
     }
     const server = els.serverInput.value.trim();
-    const nick = els.nickInput.value.trim() || "Gracz";
+    const nick = els.nickInput.value.trim() || t("user.defaultNick");
     if (!server) return;
 
     localStorage.setItem("va_server_v3", server);
@@ -2118,7 +2115,15 @@ async function pollState() {
         for (const entry of snap.logs || []) {
             if (entry.seq > state.lastLogSeq) {
                 state.lastLogSeq = entry.seq;
-                state.logs.push({ time: fmtTime(), kind: entry.kind, text: entry.text });
+                let logText = entry.text;
+                const connMatch = /^Connected to (.+) as (.+)\.$/.exec(logText);
+                const moveMatch = /^Moved to channel: (.+)\.$/.exec(logText);
+                if (connMatch) {
+                    logText = t("log.connected", { server: connMatch[1], nick: connMatch[2] });
+                } else if (moveMatch) {
+                    logText = t("log.movedChannel", { channel: moveMatch[1] });
+                }
+                state.logs.push({ time: fmtTime(), kind: entry.kind, text: logText });
                 if (state.logs.length > 200) state.logs.shift();
                 if (state.activeTab === "events") renderBottom();
             }
@@ -2363,8 +2368,8 @@ if (invoke) {
             const isRec = recordingIdx === idx;
             bindBtn.className = isRec ? "btn btn-accent" : "btn btn-subtle";
             bindBtn.style.cssText = "flex-shrink:0;font-size:11px;padding:3px 6px;font-family:monospace;min-width:34px;";
-            bindBtn.textContent = isRec ? "..." : (clip.hotkey || ((window.SquadI18n?.getLang?.() === "pl") ? "Skrót" : "Key"));
-            bindBtn.title = isRec ? sbT("sb.hotkeyPress", "Press key combo (Esc = cancel, Backspace = clear)") : sbT("sb.hotkeySet", "Assign key combination");
+            bindBtn.textContent = isRec ? "..." : (clip.hotkey || sbT("sb.hotkeyBtn", "Key"));
+            bindBtn.title = isRec ? sbT("sb.hotkeyPress", "Press shortcut (Esc = cancel, Backspace = clear)") : sbT("sb.hotkeySet", "Assign keyboard shortcut");
             bindBtn.addEventListener("click", (e) => {
                 e.stopPropagation();
                 recordingIdx = (recordingIdx === idx) ? null : idx;
@@ -2489,10 +2494,10 @@ if (invoke) {
                     return;
                 }
                 const label = st.transport === "direct"
-                    ? `P2P Direct (${st.peer_addr || st.room_code})`
+                    ? t("p2p.statusDirect", { target: st.peer_addr || st.room_code })
                     : st.transport === "relay"
-                        ? `Relay 8799 (${st.room_code})`
-                        : `Hole punching... (${st.room_code})`;
+                        ? t("p2p.statusRelay", { code: st.room_code })
+                        : t("p2p.statusPunching", { code: st.room_code });
                 if (statusEl) statusEl.textContent = label;
                 if (badge) badge.classList.remove("hidden");
             } catch (_) {}
@@ -2537,16 +2542,17 @@ if (invoke) {
             if (outInput) outInput.value = code;
             if (copyBtn) copyBtn.disabled = false;
             if (badge) badge.classList.remove("hidden");
-            if (statusEl) statusEl.textContent = "Pokoj zarejestrowany: " + code; startP2pStatusPoll();
+            if (statusEl) statusEl.textContent = t("p2p.roomRegistered", { code });
+            startP2pStatusPoll();
         } catch (err) {
-            if (statusEl) statusEl.textContent = ((window.SquadI18n?.getLang?.() === "pl") ? "Błąd: " : "Error: ") + err;
+            if (statusEl) statusEl.textContent = t("p2p.errPrefix", { err });
         }
     });
 
     copyBtn?.addEventListener("click", async () => {
         if (!outInput?.value) return;
         await navigator.clipboard.writeText(outInput.value).catch(() => {});
-        if (statusEl) statusEl.textContent = "Skopiowano kod do schowka.";
+        if (statusEl) statusEl.textContent = t("p2p.copied");
     });
 
     decodeBtn?.addEventListener("click", async () => {
@@ -2557,24 +2563,25 @@ if (invoke) {
             if (!code.startsWith("ST-P2P-")) {
                 const info = await callTauri("p2p_join_room", { relayAddr, roomCode: code, nick: (document.getElementById("nick-input")?.value || "").trim() });
                 if (badge) badge.classList.remove("hidden");
-                if (statusEl) statusEl.textContent = "Laczenie: " + info; startP2pStatusPoll();
+                if (statusEl) statusEl.textContent = t("p2p.connecting", { info });
+                startP2pStatusPoll();
             } else {
                 const inv = await callTauri("decode_p2p_invite", { code });
                 if (badge) badge.classList.remove("hidden");
-                if (statusEl) statusEl.textContent = "Kod OK: " + inv.room_name + " (" + inv.host_addr + ")";
+                if (statusEl) statusEl.textContent = t("p2p.codeValid", { room: inv.room_name, addr: inv.host_addr });
             }
         } catch (err) {
-            if (statusEl) statusEl.textContent = ((window.SquadI18n?.getLang?.() === "pl") ? "Błąd: " : "Error: ") + err;
+            if (statusEl) statusEl.textContent = t("p2p.errPrefix", { err });
         }
     });
 })();
-window.addEventListener("squad:lang-changed", () => { if (typeof applyI18n === "function") applyI18n(); });
+window.addEventListener("squad:lang-changed", () => { window.SquadI18n?.applyI18nDom?.(); });
 
 // === SquadTalk auto-update (Tauri invoke) ===
 async function checkSquadTalkUpdate() {
   const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
   if (!invoke) {
-    throw new Error("Tauri invoke API not available");
+    throw new Error(t("update.noTauri"));
   }
   const info = await invoke("check_update");
   console.log("Update info:", info);
@@ -2584,17 +2591,20 @@ async function checkSquadTalkUpdate() {
 async function applySquadTalkUpdate() {
   const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke;
   if (!invoke) {
-    throw new Error("Tauri invoke API not available");
+    throw new Error(t("update.noTauri"));
   }
   return await invoke("apply_update");
 }
 
 // === SquadTalk auto-update UI binding (i18n EN/PL) ===
 function tUpdate(key, fallback, vars = {}) {
-  const dict = window.i18n?.messages ?? window.translations ?? window.locales?.[window.currentLang] ?? null;
-  let tpl = key.split(".").reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), dict);
-  if (typeof tpl !== "string") tpl = fallback;
-  return Object.entries(vars).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, String(v)), tpl);
+  if (window.SquadI18n?.t) {
+    const translated = window.SquadI18n.t(key, vars);
+    if (typeof translated === "string" && translated !== key) {
+      return translated;
+    }
+  }
+  return Object.entries(vars).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, String(v)), fallback);
 }
 
 function setUpdateStatus(text, isError = false) {
@@ -2613,26 +2623,26 @@ function isReleaseNotFoundError(err) {
 
 async function onCheckUpdateClick(btn) {
   if (btn) btn.disabled = true;
-  setUpdateStatus(tUpdate("update.checking", "Checking for updates..."));
+  setUpdateStatus(tUpdate("update.checking", "Checking for updates…"));
   try {
     const info = await checkSquadTalkUpdate();
     const applyBtn = document.querySelector("#apply-update-btn, [data-action='apply-update']");
     if (info && (info.has_update ?? info.available)) {
-      const ver = info.latest_tag ?? info.latest_version ?? info.version ?? "new version";
+      const ver = info.latest_tag ?? info.latest_version ?? info.version ?? tUpdate("update.newVersion", "new version");
       setUpdateStatus(tUpdate("update.available", "Update available: {version}", { version: ver }));
       if (applyBtn) applyBtn.disabled = false;
     } else {
-      setUpdateStatus(tUpdate("update.upToDate", "You are up to date."));
+      setUpdateStatus(tUpdate("update.upToDate", "SquadTalk is up to date."));
     }
   } catch (err) {
     if (isReleaseNotFoundError(err)) {
       setUpdateStatus(
-        tUpdate("update.notFound", "No published release found (404) - check repository visibility or Actions."),
+        tUpdate("update.notFound", "No published release found (404)."),
         true
       );
     } else {
       const msg = err?.message ?? String(err);
-      setUpdateStatus(tUpdate("update.checkFailed", "Update check failed: {error}", { error: msg }), true);
+      setUpdateStatus(tUpdate("update.checkFailed", "Could not check for updates: {error}", { error: msg }), true);
     }
   } finally {
     if (btn) btn.disabled = false;
@@ -2641,13 +2651,13 @@ async function onCheckUpdateClick(btn) {
 
 async function onApplyUpdateClick(btn) {
   if (btn) btn.disabled = true;
-  setUpdateStatus(tUpdate("update.applying", "Downloading and applying update..."));
+  setUpdateStatus(tUpdate("update.applying", "Downloading and installing update…"));
   try {
     await applySquadTalkUpdate();
-    setUpdateStatus(tUpdate("update.started", "Update started. The app will close to apply changes."));
+    setUpdateStatus(tUpdate("update.started", "Update started. SquadTalk will restart to finish installing."));
   } catch (err) {
     if (isReleaseNotFoundError(err)) {
-      setUpdateStatus(tUpdate("update.downloadNotFound", "Unable to download release (404)."), true);
+      setUpdateStatus(tUpdate("update.downloadNotFound", "Could not download the release package (404)."), true);
     } else {
       const msg = err?.message ?? String(err);
       setUpdateStatus(tUpdate("update.applyFailed", "Update failed: {error}", { error: msg }), true);
@@ -2689,10 +2699,7 @@ document.addEventListener("click", async (e) => {
   window.open(url, "_blank", "noopener,noreferrer");
 });
 
-
-
-
-// === Przycisk Rozlacz bezposrednio w modalu P2P ===
+// === Przycisk Rozłącz bezpośrednio w modalu P2P ===
 (function initP2pModalLeaveBtn() {
     const callTauri = (cmd, args) => {
         if (typeof invoke === "function") return invoke(cmd, args);
@@ -2707,7 +2714,8 @@ document.addEventListener("click", async (e) => {
         const btn = document.createElement("button");
         btn.id = "p2p-modal-leave-btn";
         btn.type = "button";
-        btn.textContent = "Rozlacz P2P";
+        btn.setAttribute("data-i18n", "p2p.leaveBtn");
+        btn.textContent = t("p2p.leaveBtn");
         btn.style.cssText = "display:none;margin-top:8px;width:100%;padding:7px 10px;border:none;border-radius:7px;background:#dc2626;color:#fff;font-weight:600;cursor:pointer;";
 
         btn.addEventListener("click", async () => {
@@ -2717,7 +2725,11 @@ document.addEventListener("click", async (e) => {
             if (panel) panel.style.display = "none";
             const badge = document.getElementById("e2ee-badge");
             if (badge) badge.classList.add("hidden");
-            statusEl.textContent = "Rozlaczono.";
+            statusEl.textContent = t("status.disconnected");
+        });
+
+        window.addEventListener("squad:lang-changed", () => {
+            btn.textContent = t("p2p.leaveBtn");
         });
 
         statusEl.insertAdjacentElement("afterend", btn);
@@ -2759,21 +2771,25 @@ document.addEventListener("click", async (e) => {
         box.style.cssText = "display:none;margin:8px;padding:10px;border-radius:8px;background:rgba(30,41,59,0.75);border:1px solid #334155;font-size:12px;color:#e2e8f0;";
         box.innerHTML = [
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">',
-            '  <strong id="p2p-sb-title">Kanal P2P</strong>',
+            '  <strong id="p2p-sb-title" data-i18n="p2p.sidebarTitle"></strong>',
             '  <span id="p2p-sb-sas" style="font-size:10px;color:#86efac;"></span>',
             '</div>',
             '<div id="p2p-sb-users" style="margin:6px 0;padding-left:10px;line-height:1.6;color:#cbd5e1;"></div>',
-            '<button id="p2p-sb-leave" type="button" style="width:100%;padding:5px 8px;border:none;border-radius:6px;background:#dc2626;color:#fff;font-size:11px;font-weight:600;cursor:pointer;">Rozlacz</button>'
+            '<button id="p2p-sb-leave" type="button" data-i18n="topbar.disconnect" style="width:100%;padding:5px 8px;border:none;border-radius:6px;background:#dc2626;color:#fff;font-size:11px;font-weight:600;cursor:pointer;"></button>'
         ].join("");
 
         header.insertAdjacentElement("afterend", box);
+        const sbTitleEl = document.getElementById("p2p-sb-title");
+        if (sbTitleEl) sbTitleEl.textContent = t("p2p.sidebarTitle");
+        const sbLeaveBtn = document.getElementById("p2p-sb-leave");
+        if (sbLeaveBtn) sbLeaveBtn.textContent = t("topbar.disconnect");
 
-        document.getElementById("p2p-sb-leave")?.addEventListener("click", async () => {
+        sbLeaveBtn?.addEventListener("click", async () => {
             try { await callTauri("p2p_leave"); } catch (_) {}
             box.style.display = "none";
             const pillEl = document.getElementById("tree-status-pill");
             if (pillEl) {
-                pillEl.textContent = "Offline";
+                pillEl.textContent = t("tree.offline");
                 pillEl.className = "pill pill-off";
             }
             const panel = document.getElementById("p2p-active-room-panel");
@@ -2792,11 +2808,16 @@ document.addEventListener("click", async (e) => {
             const pill = document.getElementById("tree-status-pill");
             if (!box) return;
 
+            const sbLeaveBtn = document.getElementById("p2p-sb-leave");
+            if (sbLeaveBtn) sbLeaveBtn.textContent = t("topbar.disconnect");
+
             if (!st || !st.active) {
                 box.style.display = "none";
                 if (pill && pill.dataset.p2pActive === "1") {
-                    pill.dataset.p2pActive = "0"; delete pill.dataset.p2pText; delete pill.dataset.p2pClass;
-                    pill.textContent = "Offline";
+                    pill.dataset.p2pActive = "0";
+                    delete pill.dataset.p2pText;
+                    delete pill.dataset.p2pClass;
+                    pill.textContent = t("tree.offline");
                     pill.className = "pill pill-off";
                 }
                 return;
@@ -2806,13 +2827,22 @@ document.addEventListener("click", async (e) => {
             if (pill) {
                 pill.dataset.p2pActive = "1";
                 if (st.transport === "direct") {
-                    pill.dataset.p2pText = "P2P Direct"; pill.dataset.p2pClass = "pill pill-on"; pill.textContent = "P2P Direct";
+                    const txt = t("p2p.pillDirect");
+                    pill.dataset.p2pText = txt;
+                    pill.dataset.p2pClass = "pill pill-on";
+                    pill.textContent = txt;
                     pill.className = "pill pill-on";
                 } else if (st.transport === "relay") {
-                    pill.dataset.p2pText = "Relay 8799"; pill.dataset.p2pClass = "pill pill-on"; pill.textContent = "Relay 8799";
+                    const txt = t("p2p.pillRelay");
+                    pill.dataset.p2pText = txt;
+                    pill.dataset.p2pClass = "pill pill-on";
+                    pill.textContent = txt;
                     pill.className = "pill pill-on";
                 } else {
-                    pill.dataset.p2pText = "Hole punching"; pill.dataset.p2pClass = "pill pill-off"; pill.textContent = "Hole punching";
+                    const txt = t("p2p.pillPunching");
+                    pill.dataset.p2pText = txt;
+                    pill.dataset.p2pClass = "pill pill-off";
+                    pill.textContent = txt;
                     pill.className = "pill pill-off";
                 }
             }
@@ -2822,27 +2852,36 @@ document.addEventListener("click", async (e) => {
             const usersEl = document.getElementById("p2p-sb-users");
 
             if (titleEl) {
-                titleEl.textContent = "# " + (st.room_code || "P2P");
+                titleEl.textContent = st.room_code ? `# ${st.room_code}` : t("p2p.sidebarTitle");
             }
             if (sasEl) {
-                sasEl.textContent = st.sas_code ? ("E2EE " + st.sas_code) : "E2EE ...";
+                sasEl.textContent = st.sas_code ? ("E2EE " + st.sas_code) : "E2EE …";
             }
             if (usersEl) {
-                const myNick = (document.getElementById("nick-input")?.value || "Ty").trim() || "Ty";
-                const rows = ["<div>&#9679; " + myNick + " (Ty)</div>"];
+                usersEl.innerHTML = "";
+                const youText = t("user.you");
+                const myNick = (document.getElementById("nick-input")?.value || youText).trim() || youText;
+                const selfRow = document.createElement("div");
+                selfRow.textContent = `● ${myNick} (${youText})`;
+                usersEl.appendChild(selfRow);
+
                 if (st.peer_addr) {
-                    const peerName = st.peer_nick || "Uczestnik";
-                    const peerLabel = st.transport === "relay"
-                        ? (peerName + " (przez relay)")
-                        : (peerName + " (Direct)");
-                    rows.push("<div>&#9679; " + peerLabel + "</div>");
+                    const peerName = st.peer_nick || t("details.kindUser");
+                    const modeText = st.transport === "relay" ? t("p2p.viaRelay") : t("p2p.viaDirect");
+                    const peerRow = document.createElement("div");
+                    peerRow.textContent = `● ${peerName} (${modeText})`;
+                    usersEl.appendChild(peerRow);
                 } else {
-                    rows.push('<div style="color:#94a3b8;">Oczekiwanie na druga osobe...</div>');
+                    const waitRow = document.createElement("div");
+                    waitRow.style.color = "#94a3b8";
+                    waitRow.textContent = t("p2p.waitingPeer");
+                    usersEl.appendChild(waitRow);
                 }
-                usersEl.innerHTML = rows.join("");
             }
         } catch (_) {}
     }
+
+    window.addEventListener("squad:lang-changed", refreshSidebar);
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", () => {
@@ -2856,7 +2895,7 @@ document.addEventListener("click", async (e) => {
 })();
 
 
-// === p2p-pill-lock-observer: zapobiega miganiu Offline <-> Relay 8799 ===
+// === p2p-pill-lock-observer: zapobiega miganiu Offline <-> P2P ===
 (function initP2pPillLock() {
     function install() {
         const pill = document.getElementById("tree-status-pill");
@@ -2883,18 +2922,19 @@ document.addEventListener("click", async (e) => {
 })();
 
 
-// === p2p-hide-offline-row: ukrywa wiersz Offline pod karta P2P ===
+// === p2p-hide-offline-row: ukrywa wiersz Offline pod kartą P2P ===
 (function initP2pHideOfflineRow() {
     function sync() {
         const box = document.getElementById("p2p-sidebar-channel");
         if (!box || !box.parentElement) return;
         const p2pActive = box.style.display !== "none";
+        const offlineText = t("tree.offline");
         const siblings = box.parentElement.children;
         for (const el of siblings) {
             if (el === box) continue;
             if (el.id === "p2p-sidebar-channel") continue;
             const txt = (el.textContent || "").trim();
-            if (txt === "Offline") {
+            if (txt === offlineText || txt === "Offline") {
                 el.style.display = p2pActive ? "none" : "";
             }
         }
@@ -2918,27 +2958,50 @@ function showUpdateModal(latestTag, currentVersion) {
   overlay.id = "st-update-modal";
   overlay.className = "st-update-overlay";
 
-  const curText = currentVersion ? `v${String(currentVersion).replace(/^v/, "")}` : "current";
-  const verText = latestTag || "new version";
+  const curText = currentVersion ? `v${String(currentVersion).replace(/^v/, "")}` : "—";
+  const verText = latestTag || t("update.newVersion");
 
-  overlay.innerHTML = `
-    <div class="st-update-dialog" role="dialog" aria-modal="true" aria-labelledby="st-update-title">
-      <div class="st-update-header">
-        <span class="st-update-badge">Update available</span>
-        <h3 id="st-update-title">SquadTalk ${verText}</h3>
-      </div>
-      <p class="st-update-text">
-        A new version of SquadTalk is available (<strong>${verText}</strong>, you have <strong>${curText}</strong>).
-        Would you like to download and install it now?
-      </p>
-      <p class="st-update-status" id="st-update-status"></p>
-      <div class="st-update-actions">
-        <button type="button" class="st-btn st-btn-secondary" id="st-update-later">Later</button>
-        <button type="button" class="st-btn st-btn-primary" id="st-update-now">Update now</button>
-      </div>
-    </div>
-  `;
+  const dialog = document.createElement("div");
+  dialog.className = "st-update-dialog";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-labelledby", "st-update-title");
 
+  const header = document.createElement("div");
+  header.className = "st-update-header";
+  const badgeEl = document.createElement("span");
+  badgeEl.className = "st-update-badge";
+  badgeEl.textContent = t("update.modalBadge");
+  const titleEl = document.createElement("h3");
+  titleEl.id = "st-update-title";
+  titleEl.textContent = `SquadTalk ${verText}`;
+  header.append(badgeEl, titleEl);
+
+  const promptEl = document.createElement("p");
+  promptEl.className = "st-update-text";
+  promptEl.textContent = t("update.modalPrompt", { latest: verText, current: curText });
+
+  const statusEl = document.createElement("p");
+  statusEl.className = "st-update-status";
+  statusEl.id = "st-update-status";
+
+  const actions = document.createElement("div");
+  actions.className = "st-update-actions";
+  const laterBtn = document.createElement("button");
+  laterBtn.type = "button";
+  laterBtn.className = "st-btn st-btn-secondary";
+  laterBtn.id = "st-update-later";
+  laterBtn.textContent = t("update.laterBtn");
+
+  const nowBtn = document.createElement("button");
+  nowBtn.type = "button";
+  nowBtn.className = "st-btn st-btn-primary";
+  nowBtn.id = "st-update-now";
+  nowBtn.textContent = t("update.nowBtn");
+
+  actions.append(laterBtn, nowBtn);
+  dialog.append(header, promptEl, statusEl, actions);
+  overlay.appendChild(dialog);
   document.body.appendChild(overlay);
 
   const close = () => {
@@ -2954,23 +3017,19 @@ function showUpdateModal(latestTag, currentVersion) {
     if (e.target === overlay) close();
   });
 
-  const laterBtn = overlay.querySelector("#st-update-later");
-  const nowBtn = overlay.querySelector("#st-update-now");
-  const statusEl = overlay.querySelector("#st-update-status");
-
   laterBtn.addEventListener("click", close);
   nowBtn.addEventListener("click", async () => {
     nowBtn.disabled = true;
     laterBtn.disabled = true;
-    nowBtn.textContent = "Updating...";
-    if (statusEl) statusEl.textContent = "Downloading and verifying update...";
+    nowBtn.textContent = t("update.updatingBtn");
+    statusEl.textContent = t("update.verifying");
     try {
       await applySquadTalkUpdate();
     } catch (err) {
-      if (statusEl) statusEl.textContent = `Update failed: ${err}`;
+      statusEl.textContent = t("update.applyFailed", { error: String(err) });
       nowBtn.disabled = false;
       laterBtn.disabled = false;
-      nowBtn.textContent = "Retry";
+      nowBtn.textContent = t("update.retryBtn");
     }
   });
 }
@@ -2980,29 +3039,44 @@ function showUpdateBanner(info) {
   if (!info || !(info.has_update ?? info.available)) return;
   if (document.getElementById("st-update-banner")) return;
 
-  const ver = info.latest_tag ?? info.latest_version ?? info.version ?? "nowa wersja";
-  const cur = info.current_version ?? "";
+  const ver = info.latest_tag ?? info.latest_version ?? info.version ?? t("update.newVersion");
+  const rawCur = info.current_version ?? "";
+  const cur = rawCur ? `v${String(rawCur).replace(/^v/, "")}` : "";
   const bar = document.createElement("div");
   bar.id = "st-update-banner";
   bar.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:9999;display:flex;align-items:center;gap:10px;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;padding:10px 14px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.4);font-size:13px;";
 
   const txt = document.createElement("span");
-  txt.textContent = (window.SquadI18n?.getLang?.() === "pl") ? (cur ? `Dostępna nowa wersja ${ver} (masz ${cur})` : `Dostępna nowa wersja ${ver}`) : (cur ? `New version ${ver} available (you have ${cur})` : `New version ${ver} available`);
-
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.textContent = "Aktualizuj";
   btn.style.cssText = "background:#0284c7;color:#fff;border:0;padding:5px 10px;border-radius:6px;cursor:pointer;font-weight:600;";
-  btn.onclick = () => {
-    bar.remove();
-    showUpdateModal(ver, cur);
-  };
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.textContent = "×";
   closeBtn.style.cssText = "background:transparent;color:#94a3b8;border:0;font-size:16px;cursor:pointer;padding:0 4px;";
-  closeBtn.onclick = () => bar.remove();
+
+  const syncBannerText = () => {
+    txt.textContent = cur
+      ? t("update.bannerText", { latest: ver, current: cur })
+      : t("update.bannerTextNoCur", { latest: ver });
+    btn.textContent = t("update.bannerBtn");
+    closeBtn.title = t("btn.close");
+    closeBtn.setAttribute("aria-label", t("btn.close"));
+  };
+  syncBannerText();
+
+  const cleanup = () => {
+    window.removeEventListener("squad:lang-changed", syncBannerText);
+    bar.remove();
+  };
+
+  window.addEventListener("squad:lang-changed", syncBannerText);
+  btn.onclick = () => {
+    cleanup();
+    showUpdateModal(ver, rawCur);
+  };
+  closeBtn.onclick = cleanup;
 
   bar.append(txt, btn, closeBtn);
   document.body.appendChild(bar);
@@ -3012,7 +3086,6 @@ async function autoCheckUpdateOnStartup() {
   try {
     const info = await checkSquadTalkUpdate();
     if (info && (info.has_update ?? info.available)) {
-      const ver = info.latest_tag ?? info.latest_version ?? info.version ?? "new version";
       showUpdateBanner(info);
     }
   } catch (err) {
@@ -3043,10 +3116,10 @@ if (document.readyState === "loading") {
     toast.style.cssText = "background:#1e293b;color:#f8fafc;border:1px solid #f59e0b;border-left:4px solid #f59e0b;padding:12px 16px;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,0.45);min-width:240px;max-width:340px;font-family:inherit;pointer-events:auto;";
     const title = document.createElement("div");
     title.style.cssText = "font-weight:700;font-size:13px;color:#fbbf24;margin-bottom:4px;";
-    title.textContent = ((window.SquadI18n?.getLang?.() === "pl") ? "Poke od: " : "Poke from: ") + (fromNick || ((window.SquadI18n?.getLang?.() === "pl") ? "Użytkownik" : "User"));
+    title.textContent = fromNick || t("poke.errorTitle");
     const body = document.createElement("div");
     body.style.cssText = "font-size:13px;opacity:0.95;word-break:break-word;";
-    body.textContent = message || ((window.SquadI18n?.getLang?.() === "pl") ? "Zaczepił(a) Cię!" : "Poked you!");
+    body.textContent = message || t("poke.defaultMsg");
     toast.appendChild(title);
     toast.appendChild(body);
     toast.onclick = () => toast.remove();
@@ -3057,13 +3130,22 @@ if (document.readyState === "loading") {
   window.pokeUser = async function pokeUser(targetUserId, nick) {
     const invoke = getInvoke();
     if (!invoke) return;
-    const msg = window.prompt(((window.SquadI18n?.getLang?.() === "pl") ? "Wyślij Poke do " : "Send Poke to ") + (nick || ("ID " + targetUserId)) + ":", (window.SquadI18n?.getLang?.() === "pl") ? "Hej!" : "Hey!");
+    const targetName = nick || t("poke.fallbackUser", { id: targetUserId });
+    const msg = window.prompt(t("poke.prompt", { nick: targetName }), t("poke.defaultPromptMsg"));
     if (msg === null) return;
+    const trimmed = msg.trim();
     try {
-      await invoke("poke_user", { targetUserId: Number(targetUserId), message: msg.trim() });
+      await invoke("poke_user", { targetUserId: Number(targetUserId), message: trimmed });
+      appendPokeEventToUi(
+        trimmed
+          ? t("poke.eventOutMsg", { nick: targetName, msg: trimmed })
+          : t("poke.eventOut", { nick: targetName }),
+        "out"
+      );
     } catch (err) {
       console.error("[poke] send failed:", err);
-      showPokeToast((window.SquadI18n?.getLang?.() === "pl") ? "Błąd Poke" : "Poke error", String(err));
+      appendPokeEventToUi(t("poke.eventErr", { nick: targetName, err: String(err) }), "err");
+      showPokeToast(t("poke.errorTitle"), String(err));
     }
   };
 
@@ -3113,17 +3195,16 @@ function showPokeModal(payload) {
   if (existing) existing.remove();
 
   const fromId = payload?.from_user_id ?? payload?.fromUserId;
-  const fromNick = payload?.from_nick || payload?.fromNick || `User #${fromId ?? "?"}`;
+  const fromNick = payload?.from_nick || payload?.fromNick || t("poke.fallbackUser", { id: fromId ?? "?" });
   const msg = (payload?.message || "").trim();
 
-  appendPokeEventToUi(`Poke od ${fromNick}${msg ? `: "${msg}"` : ""}`, "poke");
+  appendPokeEventToUi(
+    msg ? t("poke.eventInMsg", { nick: fromNick, msg }) : t("poke.eventIn", { nick: fromNick }),
+    "poke"
+  );
 
   const resolveInvoke = () => {
-    if (typeof getInvoke === "function") {
-      const fn = getInvoke();
-      if (typeof fn === "function") return fn;
-    }
-    return window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke || null;
+    return window.__TAURI__?.core?.invoke || window.__TAURI__?.invoke || window.__TAURI_INTERNALS__?.invoke || null;
   };
 
   const backdrop = document.createElement("div");
@@ -3136,11 +3217,11 @@ function showPokeModal(payload) {
     "min-width:320px;max-width:460px;width:90%;background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;border-radius:12px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,0.6);display:flex;flex-direction:column;gap:12px;";
 
   const title = document.createElement("div");
-  title.textContent = `Poke od ${fromNick}`;
+  title.textContent = t("poke.modalTitle", { nick: fromNick });
   title.style.cssText = "font-size:18px;font-weight:700;color:#e0f2fe;";
 
   const body = document.createElement("div");
-  body.textContent = msg || ((window.SquadI18n?.getLang?.() === "pl") ? "Zaczepia cię na serwerze." : "Poking you on the server.");
+  body.textContent = msg || t("poke.modalDefaultBody");
   body.style.cssText = "font-size:14px;line-height:1.45;color:#cbd5e1;word-break:break-word;";
 
   const statusEl = document.createElement("div");
@@ -3151,7 +3232,7 @@ function showPokeModal(payload) {
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
-  closeBtn.textContent = "Zamknij";
+  closeBtn.textContent = t("btn.close");
   closeBtn.style.cssText =
     "background:#1e293b;color:#f8fafc;border:1px solid #475569;padding:7px 14px;border-radius:8px;cursor:pointer;font-weight:600;";
   closeBtn.onclick = () => backdrop.remove();
@@ -3164,22 +3245,22 @@ function showPokeModal(payload) {
     if (!hasValidId || !replyBtn) return;
     const inv = resolveInvoke();
     if (!inv) {
-      statusEl.textContent = (window.SquadI18n?.getLang?.() === "pl") ? "Brak dostępu do Tauri invoke w tym oknie." : "Tauri invoke is not available in this window.";
+      statusEl.textContent = t("poke.errNoTauri");
       statusEl.style.display = "block";
       return;
     }
-    const text = (replyInput?.value || "").trim() || "Odpowiadam na poke!";
+    const text = (replyInput?.value || "").trim() || t("poke.defaultReply");
     replyBtn.disabled = true;
     if (replyInput) replyInput.disabled = true;
     statusEl.style.display = "none";
     try {
       await inv("poke_user", { targetUserId: Number(fromId), message: text });
-      appendPokeEventToUi(((window.SquadI18n?.getLang?.() === "pl") ? `Odpowiedź Poke do ${fromNick}: "${text}"` : `Poke reply to ${fromNick}: "${text}"`), "out");
+      appendPokeEventToUi(t("poke.eventReply", { nick: fromNick, msg: text }), "out");
       backdrop.remove();
     } catch (err) {
       console.error("[poke] reply failed:", err);
-      appendPokeEventToUi(((window.SquadI18n?.getLang?.() === "pl") ? `Błąd Poke do ${fromNick}: ${String(err)}` : `Poke error to ${fromNick}: ${String(err)}`), "err");
-      statusEl.textContent = (window.SquadI18n?.getLang?.() === "pl") ? `Błąd wysyłania: ${String(err)}` : `Send error: ${String(err)}`;
+      appendPokeEventToUi(t("poke.eventErr", { nick: fromNick, err: String(err) }), "err");
+      statusEl.textContent = t("poke.sendErr", { err: String(err) });
       statusEl.style.display = "block";
       replyBtn.disabled = false;
       if (replyInput) replyInput.disabled = false;
@@ -3189,7 +3270,7 @@ function showPokeModal(payload) {
   if (hasValidId) {
     replyInput = document.createElement("input");
     replyInput.type = "text";
-    replyInput.placeholder = (window.SquadI18n?.getLang?.() === "pl") ? "Wpisz treść odpowiedzi (Enter wysyła)..." : "Type a reply (Enter to send)...";
+    replyInput.placeholder = t("poke.replyPlaceholder");
     replyInput.maxLength = 200;
     replyInput.style.cssText =
       "width:100%;box-sizing:border-box;background:#020617;color:#f8fafc;border:1px solid #334155;border-radius:8px;padding:9px 12px;font-size:13px;outline:none;";
@@ -3202,7 +3283,7 @@ function showPokeModal(payload) {
 
     replyBtn = document.createElement("button");
     replyBtn.type = "button";
-    replyBtn.textContent = "Odpowiedz Poke";
+    replyBtn.textContent = t("poke.replyBtn");
     replyBtn.style.cssText =
       "background:#0284c7;color:#fff;border:0;padding:7px 14px;border-radius:8px;cursor:pointer;font-weight:600;";
     replyBtn.onclick = sendReply;
