@@ -87,8 +87,7 @@ pub fn hex_decode(input: &str) -> Result<Vec<u8>, TransportError> {
     }
     let mut out = Vec::with_capacity(s.len() / 2);
     for i in (0..s.len()).step_by(2) {
-        let byte =
-            u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| TransportError::InvalidAuth)?;
+        let byte = u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| TransportError::InvalidAuth)?;
         out.push(byte);
     }
     Ok(out)
@@ -166,7 +165,11 @@ pub fn hash_channel_password(password: &str) -> Result<String, TransportError> {
     Argon2::default()
         .hash_password_into(password.as_bytes(), &salt, &mut out)
         .map_err(|e| TransportError::Tls(format!("Argon2id error: {e}")))?;
-    Ok(format!("argon2id${}${}", hex_encode(&salt), hex_encode(&out)))
+    Ok(format!(
+        "argon2id${}${}",
+        hex_encode(&salt),
+        hex_encode(&out)
+    ))
 }
 
 pub fn verify_channel_password(channel_id: u16, password: &str, stored: &str) -> bool {
@@ -325,11 +328,9 @@ pub fn load_or_create_server_cert(
         return Ok((vec![cert], key, fp));
     }
 
-    let certified = rcgen::generate_simple_self_signed(vec![
-        "localhost".to_string(),
-        "127.0.0.1".to_string(),
-    ])
-    .map_err(|e| TransportError::Tls(format!("Failed to generate certificate: {e}")))?;
+    let certified =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_string(), "127.0.0.1".to_string()])
+            .map_err(|e| TransportError::Tls(format!("Failed to generate certificate: {e}")))?;
 
     let cert_bytes = certified.cert.der().to_vec();
     let key_bytes = certified.key_pair.serialize_der();
@@ -356,8 +357,8 @@ pub fn build_server_endpoint(
         .with_single_cert(cert_chain, key_der)?;
     crypto.alpn_protocols = vec![ALPN_VOICE.to_vec()];
 
-    let quic_crypto = QuicServerConfig::try_from(crypto)
-        .map_err(|e| TransportError::Tls(e.to_string()))?;
+    let quic_crypto =
+        QuicServerConfig::try_from(crypto).map_err(|e| TransportError::Tls(e.to_string()))?;
     let mut server_config = ServerConfig::with_crypto(Arc::new(quic_crypto));
     server_config.transport_config(default_transport());
     // Twarde limity anty-DoS na warstwie QUIC
@@ -455,8 +456,8 @@ pub async fn connect_quic(
         .with_no_client_auth();
     crypto.alpn_protocols = vec![ALPN_VOICE.to_vec()];
 
-    let quic_crypto = QuicClientConfig::try_from(crypto)
-        .map_err(|e| TransportError::Tls(e.to_string()))?;
+    let quic_crypto =
+        QuicClientConfig::try_from(crypto).map_err(|e| TransportError::Tls(e.to_string()))?;
     let mut client_cfg = ClientConfig::new(Arc::new(quic_crypto));
     client_cfg.transport_config(default_transport());
 
@@ -495,9 +496,7 @@ pub async fn send_control<T: Serialize>(
 }
 
 /// Bezpieczny odczyt ramki: przyrostowa alokacja (maks. 64 KB na start) + timeout 15 s na treść.
-pub async fn recv_control<T: DeserializeOwned>(
-    recv: &mut RecvStream,
-) -> Result<T, TransportError> {
+pub async fn recv_control<T: DeserializeOwned>(recv: &mut RecvStream) -> Result<T, TransportError> {
     let mut len_bytes = [0u8; 4];
     recv.read_exact(&mut len_bytes).await?;
     let len = u32::from_be_bytes(len_bytes) as usize;

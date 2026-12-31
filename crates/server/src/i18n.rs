@@ -13,8 +13,7 @@ pub struct Translator {
 impl Translator {
     /// Wczytuje język: najpierw szuka `locales/<lang>.json` na dysku, potem wbudowanego.
     pub fn load(lang: &str, data_dir: Option<&Path>) -> Self {
-        let fallback: HashMap<String, String> =
-            serde_json::from_str(EN_JSON).unwrap_or_default();
+        let fallback: HashMap<String, String> = serde_json::from_str(EN_JSON).unwrap_or_default();
 
         let disk_map = data_dir
             .map(|d| d.join("locales").join(format!("{lang}.json")))

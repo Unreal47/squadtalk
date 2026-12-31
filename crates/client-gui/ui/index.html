@@ -35,6 +35,7 @@
                     <span><span data-i18n="conn.save">Zapisz</span></span>
                 </label>
                 <button id="fav-star-btn" class="icon-only-btn" type="button" data-i18n-title="topbar.favTitle" title="Dodaj / usuń z Ulubionych">☆</button>
+                <button id="favorites-btn" class="toggle-btn" type="button" aria-expanded="false" data-i18n="favorites.label">Ulubione</button>
                 <button id="connect-btn" class="btn btn-accent" type="submit" data-i18n="topbar.connect">Połącz</button>
             </form>
 
@@ -55,7 +56,7 @@
                         <rect x="9" y="3" width="6" height="11" rx="3" />
                         <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M3 3l18 18" />
                     </svg>
-                    <span id="mute-btn-label">Wycisz mikrofon</span>
+                    <span id="mute-btn-label" data-i18n="topbar.mute">Wycisz mikrofon</span>
                 </button>
 
                 <button id="deafen-btn" class="toggle-btn" type="button" data-i18n-title="topbar.deafen" title="Wyłącz dźwięk" aria-pressed="false">
@@ -105,7 +106,7 @@
             </div>
         </header>
 
-        <div id="favorites-bar" class="favorites-bar">
+        <div id="favorites-bar" class="favorites-bar hidden">
             <span class="fav-label" data-i18n="favorites.label">Ulubione</span>
             <div id="fav-list" class="fav-list"></div>
         </div>
@@ -181,7 +182,7 @@
                 <span id="error-chip" class="error-chip hidden"></span>
                 <span id="tx-mode-chip" class="mode-chip" data-i18n-title="status.txModeTitle" title="Tryb nadawania (kliknij, aby otworzyć Ustawienia)">VAD</span>
                 <span id="tls-chip" class="tls-chip">QUIC · TLS 1.3</span>
-                <span class="codec-label">Opus · Auto-Resample</span>
+                <span class="codec-label" data-i18n="details.codecShort">Opus · automatyczne próbkowanie</span>
             </div>
         <span id="app-version-badge" style="font-size:11px;opacity:0.75;margin-right:8px;">—</span></footer>
     </div>
@@ -608,6 +609,20 @@
                     <div id="admin-channel-role-list" class="admin-role-list"></div>
                 </section>
                 <section class="admin-panel-section hidden" data-admin-panel="server">
+                    <div class="admin-card">
+                        <h3 data-i18n="admin.serverSettingsTitle">Ustawienia serwera</h3>
+                        <form id="server-settings-form" class="admin-inline-form admin-server-settings">
+                            <label class="modal-field">
+                                <span data-i18n="admin.serverName">Nazwa serwera</span>
+                                <input id="server-name-input" type="text" maxlength="64" required />
+                            </label>
+                            <label class="modal-field">
+                                <span data-i18n="admin.serverSlots">Liczba slotów</span>
+                                <input id="server-slots-input" type="number" min="1" max="500" required />
+                            </label>
+                            <button type="submit" class="btn btn-accent" data-i18n="channel.save">Zapisz</button>
+                        </form>
+                    </div>
                     <div id="unban-section" class="admin-card">
                         <h3 data-i18n="groups.unbanTitle">Odbanuj tożsamość</h3>
                         <form id="unban-form" class="admin-inline-form">
@@ -764,7 +779,7 @@
                 <button id="favorite-remove-btn" type="button" class="btn btn-danger" data-i18n="fav.remove">Usuń z Ulubionych</button>
                 <span class="modal-foot-spacer"></span>
                 <button type="button" class="btn btn-subtle" data-close="favorite-modal" data-i18n="btn.cancel">Anuluj</button>
-                <button type="submit" class="btn btn-accent" data-i18n="fav.saveAndConnect">Zapisz i połącz</button>
+                <button type="submit" class="btn btn-accent" data-i18n="fav.save">Zapisz</button>
             </div>
         </form>
     </div>

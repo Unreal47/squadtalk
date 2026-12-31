@@ -293,6 +293,7 @@ const els = {
     serverPasswordInput: document.getElementById("server-password-input"),
     savePasswordChk: document.getElementById("save-password-chk"),
     favStarBtn: document.getElementById("fav-star-btn"),
+    favoritesBtn: document.getElementById("favorites-btn"),
     connectBtn: document.getElementById("connect-btn"),
     adminBtn: document.getElementById("admin-btn"),
     adminBtnLabel: document.getElementById("admin-btn-label"),
@@ -385,6 +386,9 @@ const els = {
     unbanForm: document.getElementById("unban-form"),
     unbanIdentity: document.getElementById("unban-identity"),
     adminPanelNewChannel: document.getElementById("admin-panel-new-channel"),
+    serverSettingsForm: document.getElementById("server-settings-form"),
+    serverNameInput: document.getElementById("server-name-input"),
+    serverSlotsInput: document.getElementById("server-slots-input"),
     rotateAdminTokenBtn: document.getElementById("rotate-admin-token-btn"),
     checkServerUpdateBtn: document.getElementById("check-server-update-btn"),
     serverUpdateStatus: document.getElementById("server-update-status"),
@@ -866,17 +870,43 @@ function renderFavorites() {
         menu.textContent = "⋯";
         chip.appendChild(menu);
 
-        const open = () => openFavoriteModal(fav);
-        chip.addEventListener("click", open);
+        const connect = () => connectFavorite(fav);
+        chip.addEventListener("click", connect);
+        chip.addEventListener("contextmenu", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openFavoriteModal(fav);
+        });
         chip.addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                open();
+                connect();
+            } else if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
+                e.preventDefault();
+                openFavoriteModal(fav);
             }
         });
 
         els.favList.appendChild(chip);
     }
+}
+
+async function connectFavorite(fav) {
+    if (!fav?.addr) return;
+    if (state.connected && state.serverAddr === fav.addr) {
+        return;
+    }
+    els.serverInput.value = fav.addr;
+    els.nickInput.value = fav.nick || els.nickInput.value;
+    els.serverPasswordInput.value = fav.password || "";
+    if (els.savePasswordChk) els.savePasswordChk.checked = Boolean(fav.password);
+    if (state.connected || state.connecting) {
+        await doDisconnect();
+        state.connected = false;
+        state.connecting = false;
+    }
+    renderTopbar();
+    await doConnect(fav.fingerprint || null);
 }
 
 function openFavoriteModal(fav) {
@@ -909,17 +939,6 @@ els.favoriteForm.addEventListener("submit", async (e) => {
     saveFavorites();
 
     els.favoriteModal.classList.add("hidden");
-    if (els.serverPasswordInput) els.serverPasswordInput.value = fav.password || "";
-    if (els.savePasswordChk) els.savePasswordChk.checked = Boolean(fav.password);
-    if (els.serverInput) els.serverInput.value = fav.addr;
-    if (els.nickInput) els.nickInput.value = fav.nick || els.nickInput.value;
-
-    if (state.connected) {
-        pushLocalLog("info", t("log.disconnectFirst"));
-        return;
-    }
-    renderTopbar();
-    await doConnect(fav.fingerprint || null);
 });
 
 function localizeMessage(text) {
@@ -1034,6 +1053,14 @@ function openAdminPanel() {
     if (els.unbanSection) els.unbanSection.classList.toggle("hidden", !hasPermission("unban"));
     if (els.newGroupBtn) els.newGroupBtn.disabled = !hasPermission("manageGroups") || !state.groups.length;
     if (els.adminPanelNewChannel) els.adminPanelNewChannel.disabled = !hasPermission("createChannel");
+    if (els.serverSettingsForm) {
+        const canEdit = state.role === "owner" || state.role === "administrator";
+        els.serverNameInput.value = state.serverName || "";
+        els.serverSlotsInput.value = String(state.maxClients || 500);
+        els.serverNameInput.disabled = !canEdit;
+        els.serverSlotsInput.disabled = !canEdit;
+        els.serverSettingsForm.querySelector("button[type='submit']").disabled = !canEdit;
+    }
     if (els.adminGroupList) {
         els.adminGroupList.innerHTML = "";
         for (const group of state.groups) {
@@ -1489,8 +1516,11 @@ function buildContextMenuForRow(kind, id) {
                 pushLocalLog("info", t("log.copiedChannelId", { id: ch.id }));
             },
         });
-        if (hasPermission("createChannel") || hasPermission("deleteChannel")) {
+        if (hasPermission("editChannel") || hasPermission("createChannel") || hasPermission("deleteChannel")) {
             items.push({ sep: true });
+            if (hasPermission("editChannel")) {
+                items.push({ label: t("admin.edit"), action: () => openChannelEditModal(ch) });
+            }
             if (hasPermission("createChannel")) {
                 items.push({ label: t("ctx.newChannel"), action: openChannelModal });
                 items.push({ label: t("channel.newSubchannel"), action: () => openChannelModal(ch.id) });
@@ -1747,10 +1777,18 @@ function renderTopbar() {
     els.tabEvents.classList.toggle("active", state.activeTab === "events");
     els.tabServer.classList.toggle("active", state.activeTab === "server");
     els.tabChannel.classList.toggle("active", state.activeTab === "channel");
+    els.tabChannel.textContent = state.connected && channel
+        ? `# ${channel.name}`
+        : t("tab.channelChat");
+    els.tabChannel.title = state.connected && channel
+        ? `${t("tab.channelChat")}: ${channel.name}`
+        : t("tab.channelChat");
     els.chatInput.placeholder =
         state.activeTab === "server"
             ? t("chat.placeholderServer")
-            : t("chat.placeholderChannel");
+            : state.connected && channel
+                ? t("chat.placeholderChannelName", { channel: channel.name })
+                : t("chat.placeholderChannel");
 }
 
 function treeSignature() {
@@ -2012,7 +2050,7 @@ function renderDetails(force = false) {
         const grid = document.createElement("div");
         grid.className = "kv-grid";
         kvRow(grid, t("details.status"), state.connected ? t("tree.online") : t("tree.offline"));
-        kvRow(grid, t("details.codec"), "Opus Voice · 48 kHz (Auto-Resample)");
+        kvRow(grid, t("details.codec"), t("details.codecAuto"));
         if (state.connected) {
             kvRow(grid, t("details.yourRole"), roleLabel(state.role));
             if (state.userGroups?.length) kvRow(grid, t("groups.title"), groupNames(state.userGroups));
@@ -2101,7 +2139,7 @@ function renderDetails(force = false) {
                 ? ch.maxUsers > 0 ? `${members.length} / ${ch.maxUsers}` : String(members.length)
                 : t("channel.membersHidden")
         );
-        kvRow(grid, t("details.codec"), "Opus Voice (48 kHz, VBR)");
+        kvRow(grid, t("details.codec"), t("details.codecVoice"));
         card.appendChild(grid);
 
         const actions = document.createElement("div");
@@ -2154,7 +2192,13 @@ function renderDetails(force = false) {
         if (selfBadge) h.appendChild(selfBadge);
         const s = document.createElement("p");
         s.className = "detail-sub";
-        s.textContent = `${state.profile.status || "online"} · ID #${state.userId} · ${getChannel(state.roomId)?.name || ""}`;
+        const statusKey = {
+            online: "profile.available",
+            away: "profile.away",
+            busy: "profile.busy",
+            offline: "profile.offline",
+        }[state.profile.status || "online"];
+        s.textContent = `${t(statusKey || "profile.available")} · ID #${state.userId} · ${getChannel(state.roomId)?.name || ""}`;
         meta.append(h, s);
         head.append(av, meta);
         card.appendChild(head);
@@ -2626,6 +2670,12 @@ els.form.addEventListener("submit", (e) => {
     else doConnect();
 });
 els.favStarBtn.addEventListener("click", toggleCurrentFavorite);
+els.favoritesBtn.addEventListener("click", () => {
+    const bar = document.getElementById("favorites-bar");
+    const open = bar.classList.toggle("hidden") === false;
+    els.favoritesBtn.classList.toggle("active", open);
+    els.favoritesBtn.setAttribute("aria-expanded", String(open));
+});
 els.serverInput.addEventListener("input", renderTopbar);
 els.adminBtn.addEventListener("click", openAdminModal);
 els.claimOwnerBtn.addEventListener("click", () => {
@@ -2652,6 +2702,21 @@ els.unbanForm.addEventListener("submit", async (event) => {
     try {
         await invoke?.("unban_identity", { identityId });
         els.unbanIdentity.value = "";
+    } catch (error) {
+        pushLocalLog("err", String(error));
+    }
+});
+els.serverSettingsForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = els.serverNameInput.value.trim();
+    const maxClients = Math.max(1, Math.min(500, Number(els.serverSlotsInput.value) || 500));
+    if (!name) return;
+    try {
+        await invoke?.("update_server_settings", { name, maxClients });
+        state.serverName = name;
+        state.maxClients = maxClients;
+        renderTopbar();
+        renderDetails(true);
     } catch (error) {
         pushLocalLog("err", String(error));
     }

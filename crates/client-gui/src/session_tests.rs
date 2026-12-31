@@ -9,10 +9,18 @@ async fn update_waits_for_current_and_previous_sessions() {
     let (current_tx, current_rx) = watch::channel(false);
     let task_session = Arc::clone(&session);
     let task = tokio::spawn(async move {
-        disconnect_for_update(&task_session, vec![previous_rx, current_rx], Duration::from_secs(2)).await
+        disconnect_for_update(
+            &task_session,
+            vec![previous_rx, current_rx],
+            Duration::from_secs(2),
+        )
+        .await
     });
 
-    assert!(matches!(cmd_rx.recv().await, Some(ClientCommand::Disconnect)));
+    assert!(matches!(
+        cmd_rx.recv().await,
+        Some(ClientCommand::Disconnect)
+    ));
     current_tx.send(true).unwrap();
     tokio::task::yield_now().await;
     assert!(!task.is_finished());
@@ -32,7 +40,11 @@ async fn update_fails_if_disconnect_cannot_be_confirmed() {
     let result = disconnect_for_update(&session, vec![receiver], Duration::from_secs(1)).await;
     assert!(result.unwrap_err().contains("Could not confirm"));
 
-    assert!(disconnect_for_update(&session, vec![], Duration::from_secs(1)).await.is_ok());
+    assert!(
+        disconnect_for_update(&session, vec![], Duration::from_secs(1))
+            .await
+            .is_ok()
+    );
 }
 
 #[test]
@@ -59,7 +71,10 @@ fn dedicated_and_p2p_sessions_are_mutually_exclusive() {
 
 #[test]
 fn update_blocks_new_connections() {
-    let lifecycle = Mutex::new(SessionLifecycle { updating: true, ..Default::default() });
+    let lifecycle = Mutex::new(SessionLifecycle {
+        updating: true,
+        ..Default::default()
+    });
     assert!(begin_p2p_start(&lifecycle).is_err());
     assert!(ensure_server_connect_allowed(&mut lifecycle.lock().unwrap()).is_err());
 }

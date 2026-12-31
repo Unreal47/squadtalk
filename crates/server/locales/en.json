@@ -25,6 +25,7 @@
   "log.unban_ip": "[UNBAN] Removed ban for IP: {ip}",
   "log.unban_key": "[UNBAN] Removed ban for key: {key}",
   "notice.joined": "{nick} joined the server.",
+  "notice.server_settings_updated": "Server settings updated.",
   "notice.left": "{nick} left the server.",
   "notice.access_revoked": "Channel access changed; you were moved to the lobby.",
   "notice.admin_granted": "{nick} was granted administrator privileges.",

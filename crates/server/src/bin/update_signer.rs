@@ -38,8 +38,7 @@ fn main() -> Result<(), String> {
         let digest = format!("{:x}", Sha256::digest(&bytes));
         let mut payload = b"squadtalk-update-v1:".to_vec();
         payload.extend_from_slice(digest.as_bytes());
-        let signature = fs::read_to_string(signature)
-            .map_err(|error| error.to_string())?;
+        let signature = fs::read_to_string(signature).map_err(|error| error.to_string())?;
         net::verify_ed25519_signature(&public_key, &payload, signature.trim())
             .map_err(|error| format!("signature verification failed: {error}"))?;
         println!("SIGNATURE_VALID");
@@ -57,14 +56,15 @@ fn main() -> Result<(), String> {
     let file = arg("--file").ok_or("missing --file")?;
     let output = arg("--output").ok_or("missing --output")?;
     let seed = net::hex_decode(&seed_hex).map_err(|_| "invalid private key seed")?;
-    let seed: [u8; 32] = seed.try_into().map_err(|_| "invalid private key seed length")?;
+    let seed: [u8; 32] = seed
+        .try_into()
+        .map_err(|_| "invalid private key seed length")?;
     let signing_key = SigningKey::from_bytes(&seed);
     let bytes = fs::read(file).map_err(|error| error.to_string())?;
     let digest = format!("{:x}", Sha256::digest(&bytes));
     let mut payload = b"squadtalk-update-v1:".to_vec();
     payload.extend_from_slice(digest.as_bytes());
     let signature = signing_key.sign(&payload);
-    fs::write(output, hex(signature.to_bytes().as_ref()))
-        .map_err(|error| error.to_string())?;
+    fs::write(output, hex(signature.to_bytes().as_ref())).map_err(|error| error.to_string())?;
     Ok(())
 }

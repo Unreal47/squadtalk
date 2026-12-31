@@ -189,3 +189,86 @@ test("switching channels only asks for a password when needed", () => {
     assert.equal(state.pendingPasswordRoom, 3);
     assert.equal(calls.length, 1);
 });
+
+test("favorite rows connect on click and edit on context menu", () => {
+    const calls = [];
+    const fav = { addr: "demo.example:9987", nick: "Demo" };
+    const context = vm.createContext({
+        state: { favorites: [fav] },
+        els: {
+            favList: element(),
+        },
+        document: {
+            createElement: () => {
+                const value = element();
+                value.classList.toggle = () => {};
+                value.setAttribute = () => {};
+                return value;
+            },
+        },
+        t: (key) => key,
+        connectFavorite: (item) => calls.push(["connect", item]),
+        openFavoriteModal: (item) => calls.push(["edit", item]),
+    });
+    vm.runInContext(
+        source.slice(source.indexOf("function renderFavorites("), source.indexOf("async function connectFavorite(")),
+        context
+    );
+    context.renderFavorites();
+    const chip = context.els.favList.children[0];
+    chip.handlers.click();
+    chip.handlers.contextmenu({ preventDefault() {}, stopPropagation() {} });
+    assert.deepEqual(calls, [["connect", fav], ["edit", fav]]);
+});
+
+test("selecting a different favorite reconnects immediately", async () => {
+    const calls = [];
+    const favorite = { addr: "other.example:9987", nick: "Other", password: "secret" };
+    const state = { connected: true, connecting: false, serverAddr: "old.example:9987" };
+    const els = {
+        serverInput: element(),
+        nickInput: element(),
+        serverPasswordInput: element(),
+        savePasswordChk: element(),
+    };
+    els.nickInput.value = "Alex";
+    const context = vm.createContext({
+        state,
+        els,
+        doDisconnect: async () => calls.push("disconnect"),
+        doConnect: async (fingerprint) => calls.push(["connect", fingerprint]),
+        renderTopbar() {},
+    });
+    vm.runInContext(
+        source.slice(source.indexOf("async function connectFavorite("), source.indexOf("function openFavoriteModal(")),
+        context
+    );
+    await context.connectFavorite(favorite);
+    assert.deepEqual(calls, ["disconnect", ["connect", null]]);
+    assert.equal(els.serverInput.value, favorite.addr);
+    assert.equal(state.connected, false);
+});
+
+test("channel context menu exposes edit for authorized users", () => {
+    const state = {
+        roomId: 1,
+        role: "administrator",
+    };
+    const channel = { id: 2, name: "Team", isDefault: false };
+    const context = vm.createContext({
+        state,
+        getChannel: () => channel,
+        hasPermission: (permission) => permission === "editChannel",
+        t: (key) => key,
+        requestSwitchRoom() {},
+        openChannelEditModal() {},
+        pushLocalLog() {},
+        navigator: {},
+    });
+    vm.runInContext(
+        source.slice(source.indexOf("function buildContextMenuForRow("), source.indexOf("document.addEventListener(\"contextmenu\"")),
+        context
+    );
+    const menu = context.buildContextMenuForRow("channel", channel.id);
+    assert.equal(menu.items.some((item) => item.label === "admin.edit"), true);
+});

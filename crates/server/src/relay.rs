@@ -17,7 +17,8 @@ struct RoomEntry {
 
 pub fn run_relay_server(bind_addr: &str) -> Result<(), String> {
     let sock = UdpSocket::bind(bind_addr).map_err(|e| format!("relay bind {bind_addr}: {e}"))?;
-    sock.set_read_timeout(Some(Duration::from_secs(5))).map_err(|e| e.to_string())?;
+    sock.set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|e| e.to_string())?;
     println!("[squadtalk-relay] listening UDP on {bind_addr}");
 
     let mut rooms: HashMap<String, RoomEntry> = HashMap::new();
@@ -30,43 +31,69 @@ pub fn run_relay_server(bind_addr: &str) -> Result<(), String> {
                 let now = Instant::now();
                 rooms.retain(|_, r| now.duration_since(r.last_seen) < ttl);
 
-                let Some(msg) = decode_relay_msg(&buf[..n]) else { continue; };
+                let Some(msg) = decode_relay_msg(&buf[..n]) else {
+                    continue;
+                };
                 match msg {
                     RelayMsg::Ping => {
                         let _ = sock.send_to(&encode_relay_msg(&RelayMsg::Pong), src);
                     }
-                    RelayMsg::Register { room_code, room_name, has_password } => {
+                    RelayMsg::Register {
+                        room_code,
+                        room_name,
+                        has_password,
+                    } => {
                         let code = normalize_code(&room_code);
-                        if code.is_empty() { continue; }
+                        if code.is_empty() {
+                            continue;
+                        }
                         if let Some(existing) = rooms.get_mut(&code) {
                             if existing.host != src {
                                 let _ = sock.send_to(
-                                    &encode_relay_msg(&RelayMsg::Error("Room code already in use".into())),
+                                    &encode_relay_msg(&RelayMsg::Error(
+                                        "Room code already in use".into(),
+                                    )),
                                     src,
                                 );
                                 continue;
                             }
-                            if !room_name.is_empty() { existing.room_name = room_name; }
+                            if !room_name.is_empty() {
+                                existing.room_name = room_name;
+                            }
                             existing.has_password = has_password;
                             existing.last_seen = now;
                         } else {
-                            if rooms.len() >= MAX_ROOMS { continue; }
-                            rooms.insert(code.clone(), RoomEntry {
-                                host: src,
-                                room_name: if room_name.is_empty() { "SquadTalk P2P".into() } else { room_name },
-                                has_password,
-                                peers: Vec::new(),
-                                last_seen: now,
-                            });
+                            if rooms.len() >= MAX_ROOMS {
+                                continue;
+                            }
+                            rooms.insert(
+                                code.clone(),
+                                RoomEntry {
+                                    host: src,
+                                    room_name: if room_name.is_empty() {
+                                        "SquadTalk P2P".into()
+                                    } else {
+                                        room_name
+                                    },
+                                    has_password,
+                                    peers: Vec::new(),
+                                    last_seen: now,
+                                },
+                            );
                         }
-                        let _ = sock.send_to(&encode_relay_msg(&RelayMsg::Registered { room_code: code }), src);
+                        let _ = sock.send_to(
+                            &encode_relay_msg(&RelayMsg::Registered { room_code: code }),
+                            src,
+                        );
                     }
                     RelayMsg::Join { room_code } => {
                         let code = normalize_code(&room_code);
                         if let Some(entry) = rooms.get_mut(&code) {
                             entry.last_seen = now;
                             if src != entry.host && !entry.peers.contains(&src) {
-                                if entry.peers.len() >= MAX_PEERS_PER_ROOM { continue; }
+                                if entry.peers.len() >= MAX_PEERS_PER_ROOM {
+                                    continue;
+                                }
                                 entry.peers.push(src);
                             }
                             let to_host = encode_relay_msg(&RelayMsg::PeerCandidate {
@@ -86,7 +113,9 @@ pub fn run_relay_server(bind_addr: &str) -> Result<(), String> {
                             let _ = sock.send_to(&to_peer, src);
                         } else {
                             let _ = sock.send_to(
-                                &encode_relay_msg(&RelayMsg::Error("Room not found or expired".into())),
+                                &encode_relay_msg(&RelayMsg::Error(
+                                    "Room not found or expired".into(),
+                                )),
                                 src,
                             );
                         }
@@ -95,7 +124,9 @@ pub fn run_relay_server(bind_addr: &str) -> Result<(), String> {
                         let code = normalize_code(&room_code);
                         if let Some(entry) = rooms.get_mut(&code) {
                             let is_member = src == entry.host || entry.peers.contains(&src);
-                            if !is_member { continue; }
+                            if !is_member {
+                                continue;
+                            }
                             entry.last_seen = now;
                             let pkt = encode_relay_msg(&RelayMsg::Data {
                                 room_code: code,
@@ -118,7 +149,9 @@ pub fn run_relay_server(bind_addr: &str) -> Result<(), String> {
                     _ => {}
                 }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => {}
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut => {}
             Err(e) => return Err(e.to_string()),
         }
     }

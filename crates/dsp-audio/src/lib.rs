@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 mod speech_guard;
-pub use speech_guard::{SpeechGuard, SpeechGuardConfig};
 use opus::{Application, Bitrate, Channels, Decoder, Encoder};
 use protocol::{FRAME_SAMPLES, SAMPLE_RATE};
+pub use speech_guard::{SpeechGuard, SpeechGuardConfig};
 use thiserror::Error;
 
 #[derive(Debug, Error)]

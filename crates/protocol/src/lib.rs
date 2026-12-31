@@ -351,6 +351,10 @@ pub enum ClientControlMsg {
         room_id: u16,
         group_ids: Vec<String>,
     },
+    UpdateServerSettings {
+        name: String,
+        max_clients: u32,
+    },
     RotateAdminToken,
     /// Only send when `Welcome::supports_stats` is set; older servers drop unknown messages.
     GetServerStats,
@@ -516,6 +520,10 @@ pub enum ServerControlMsg {
         users: Vec<UserInfo>,
         #[serde(default)]
         groups: Vec<ServerGroup>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_clients: Option<u32>,
     },
     /// Changes since the previous state; `None` means unchanged. Sent only to
     /// clients that set `Hello::supports_delta`.

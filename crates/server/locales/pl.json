@@ -25,6 +25,7 @@
   "log.unban_ip": "[UNBAN] Usunięto ban dla IP: {ip}",
   "log.unban_key": "[UNBAN] Usunięto ban dla klucza: {key}",
   "notice.joined": "{nick} dołączył do serwera.",
+  "notice.server_settings_updated": "Zaktualizowano ustawienia serwera.",
   "notice.left": "{nick} opuścił serwer.",
   "notice.access_revoked": "Dostęp do kanału został zmieniony; przeniesiono Cię do lobby.",
   "notice.admin_granted": "{nick} uzyskał uprawnienia administratora.",

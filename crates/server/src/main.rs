@@ -1,8 +1,8 @@
 mod relay;
+use server::{ServerHandle, ServerOptions};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
-use server::{ServerHandle, ServerOptions};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -20,13 +20,24 @@ async fn main() -> anyhow::Result<()> {
         let _ = relay_addr.parse::<SocketAddr>()?;
         return relay::run_relay_server(relay_addr).map_err(anyhow::Error::msg);
     }
-if std::env::args().any(|a| a == "--check-update") {
-        let has = server::update::run_server_update(env!("CARGO_PKG_VERSION"), true).await.map_err(anyhow::Error::msg)?;
-        println!("{}", if has { "UPDATE_AVAILABLE" } else { "UP_TO_DATE" });
+    if std::env::args().any(|a| a == "--check-update") {
+        let has = server::update::run_server_update(env!("CARGO_PKG_VERSION"), true)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        println!(
+            "{}",
+            if has {
+                "UPDATE_AVAILABLE"
+            } else {
+                "UP_TO_DATE"
+            }
+        );
         return Ok(());
     }
     if std::env::args().any(|a| a == "--update") {
-        server::update::run_server_update(env!("CARGO_PKG_VERSION"), false).await.map_err(anyhow::Error::msg)?;
+        server::update::run_server_update(env!("CARGO_PKG_VERSION"), false)
+            .await
+            .map_err(anyhow::Error::msg)?;
         return Ok(());
     }
     let mut args = std::env::args().skip(1);

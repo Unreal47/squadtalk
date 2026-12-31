@@ -7,11 +7,27 @@ pub const MAX_ROOM_NAME_LEN: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelayMsg {
-    Register { room_code: String, room_name: String, has_password: bool },
-    Registered { room_code: String },
-    Join { room_code: String },
-    PeerCandidate { room_code: String, peer_addr: SocketAddr, room_name: String, has_password: bool },
-    Data { room_code: String, payload: Vec<u8> },
+    Register {
+        room_code: String,
+        room_name: String,
+        has_password: bool,
+    },
+    Registered {
+        room_code: String,
+    },
+    Join {
+        room_code: String,
+    },
+    PeerCandidate {
+        room_code: String,
+        peer_addr: SocketAddr,
+        room_name: String,
+        has_password: bool,
+    },
+    Data {
+        room_code: String,
+        payload: Vec<u8>,
+    },
     Ping,
     Pong,
     Error(String),
@@ -35,7 +51,11 @@ pub fn encode_relay_msg(msg: &RelayMsg) -> Vec<u8> {
     let mut out = Vec::with_capacity(128);
     out.extend_from_slice(RELAY_MAGIC);
     match msg {
-        RelayMsg::Register { room_code, room_name, has_password } => {
+        RelayMsg::Register {
+            room_code,
+            room_name,
+            has_password,
+        } => {
             out.push(1);
             write_str_bounded(&mut out, room_code, MAX_ROOM_CODE_LEN);
             write_str_bounded(&mut out, room_name, MAX_ROOM_NAME_LEN);
@@ -49,7 +69,12 @@ pub fn encode_relay_msg(msg: &RelayMsg) -> Vec<u8> {
             out.push(3);
             write_str_bounded(&mut out, room_code, MAX_ROOM_CODE_LEN);
         }
-        RelayMsg::PeerCandidate { room_code, peer_addr, room_name, has_password } => {
+        RelayMsg::PeerCandidate {
+            room_code,
+            peer_addr,
+            room_name,
+            has_password,
+        } => {
             out.push(4);
             write_str_bounded(&mut out, room_code, MAX_ROOM_CODE_LEN);
             write_str_bounded(&mut out, &peer_addr.to_string(), 64);
@@ -84,17 +109,30 @@ pub fn decode_relay_msg(buf: &[u8]) -> Option<RelayMsg> {
             let room_code = read_str_bounded(buf, &mut pos, MAX_ROOM_CODE_LEN)?;
             let room_name = read_str_bounded(buf, &mut pos, MAX_ROOM_NAME_LEN)?;
             let has_password = *buf.get(pos)? != 0;
-            Some(RelayMsg::Register { room_code, room_name, has_password })
+            Some(RelayMsg::Register {
+                room_code,
+                room_name,
+                has_password,
+            })
         }
-        2 => Some(RelayMsg::Registered { room_code: read_str_bounded(buf, &mut pos, MAX_ROOM_CODE_LEN)? }),
-        3 => Some(RelayMsg::Join { room_code: read_str_bounded(buf, &mut pos, MAX_ROOM_CODE_LEN)? }),
+        2 => Some(RelayMsg::Registered {
+            room_code: read_str_bounded(buf, &mut pos, MAX_ROOM_CODE_LEN)?,
+        }),
+        3 => Some(RelayMsg::Join {
+            room_code: read_str_bounded(buf, &mut pos, MAX_ROOM_CODE_LEN)?,
+        }),
         4 => {
             let room_code = read_str_bounded(buf, &mut pos, MAX_ROOM_CODE_LEN)?;
             let addr_s = read_str_bounded(buf, &mut pos, 64)?;
             let peer_addr: SocketAddr = addr_s.parse().ok()?;
             let room_name = read_str_bounded(buf, &mut pos, MAX_ROOM_NAME_LEN)?;
             let has_password = *buf.get(pos)? != 0;
-            Some(RelayMsg::PeerCandidate { room_code, peer_addr, room_name, has_password })
+            Some(RelayMsg::PeerCandidate {
+                room_code,
+                peer_addr,
+                room_name,
+                has_password,
+            })
         }
         5 => {
             let room_code = read_str_bounded(buf, &mut pos, MAX_ROOM_CODE_LEN)?;

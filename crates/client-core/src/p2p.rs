@@ -20,7 +20,9 @@ fn hex_encode_32(bytes: &[u8; 32]) -> String {
 }
 
 fn hex_decode_32(hex: &str) -> Option<[u8; 32]> {
-    if hex.len() != 64 { return None; }
+    if hex.len() != 64 {
+        return None;
+    }
     let mut out = [0u8; 32];
     for i in 0..32 {
         out[i] = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
@@ -71,9 +73,22 @@ impl P2pMesh {
         self.socket.local_addr()
     }
 
-    pub fn add_peer(&mut self, peer_id: u32, nick: String, addr: SocketAddr, session: E2eeSession) -> String {
+    pub fn add_peer(
+        &mut self,
+        peer_id: u32,
+        nick: String,
+        addr: SocketAddr,
+        session: E2eeSession,
+    ) -> String {
         let sas = session.safety_code().to_string();
-        self.peers.insert(peer_id, P2pPeerState { nick, addr, session });
+        self.peers.insert(
+            peer_id,
+            P2pPeerState {
+                nick,
+                addr,
+                session,
+            },
+        );
         sas
     }
 
@@ -117,7 +132,10 @@ impl P2pMesh {
         let Some(peer) = self.peers.get(&frame.sender_id) else {
             return Ok(None);
         };
-        match peer.session.decrypt_frame(frame.sender_id, frame.seq, &frame.ciphertext) {
+        match peer
+            .session
+            .decrypt_frame(frame.sender_id, frame.seq, &frame.ciphertext)
+        {
             Ok(plaintext) => Ok(Some((frame.sender_id, plaintext))),
             Err(()) => Ok(None),
         }
@@ -130,10 +148,21 @@ impl P2pMesh {
         timeout: Duration,
     ) -> io::Result<Option<(u32, String, String)>> {
         let recv_res = tokio::time::timeout(timeout, self.socket.recv_from(&mut self.rx_buf)).await;
-        let Ok(Ok((len, peer_addr))) = recv_res else { return Ok(None); };
-        if len < 4 || &self.rx_buf[..4] != CTRL_MAGIC { return Ok(None); }
-        let Ok(P2pControlMsg::Hello { nick, x25519_pub_hex, password, .. }) =
-            serde_json::from_slice::<P2pControlMsg>(&self.rx_buf[4..len]) else { return Ok(None); };
+        let Ok(Ok((len, peer_addr))) = recv_res else {
+            return Ok(None);
+        };
+        if len < 4 || &self.rx_buf[..4] != CTRL_MAGIC {
+            return Ok(None);
+        }
+        let Ok(P2pControlMsg::Hello {
+            nick,
+            x25519_pub_hex,
+            password,
+            ..
+        }) = serde_json::from_slice::<P2pControlMsg>(&self.rx_buf[4..len])
+        else {
+            return Ok(None);
+        };
 
         if let Some(exp) = expected_password.filter(|p| !p.is_empty()) {
             let got = password.as_deref().unwrap_or("");
@@ -141,10 +170,17 @@ impl P2pMesh {
                 return Ok(None);
             }
         }
-        let Some(peer_pub) = hex_decode_32(&x25519_pub_hex) else { return Ok(None); };
+        let Some(peer_pub) = hex_decode_32(&x25519_pub_hex) else {
+            return Ok(None);
+        };
         let host_kp = E2eeKeypair::generate();
         let host_pub_hex = hex_encode_32(&host_kp.public_bytes());
-        let sas = self.add_peer(next_peer_id, nick.clone(), peer_addr, host_kp.into_session(peer_pub));
+        let sas = self.add_peer(
+            next_peer_id,
+            nick.clone(),
+            peer_addr,
+            host_kp.into_session(peer_pub),
+        );
 
         let welcome = P2pControlMsg::Welcome {
             assigned_id: next_peer_id,
@@ -166,7 +202,10 @@ impl P2pMesh {
         password: Option<String>,
         timeout: Duration,
     ) -> io::Result<Option<(Self, String, String)>> {
-        let host_addr: SocketAddr = invite.host_addr.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "bad host addr"))?;
+        let host_addr: SocketAddr = invite
+            .host_addr
+            .parse()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "bad host addr"))?;
         let mut mesh = Self::bind(bind_addr, 0).await?;
         let kp = E2eeKeypair::generate();
         let hello = P2pControlMsg::Hello {
@@ -181,18 +220,30 @@ impl P2pMesh {
         mesh.socket.send_to(&pkt, host_addr).await?;
 
         let recv_res = tokio::time::timeout(timeout, mesh.socket.recv_from(&mut mesh.rx_buf)).await;
-        let Ok(Ok((len, _))) = recv_res else { return Ok(None); };
-        if len < 4 || &mesh.rx_buf[..4] != CTRL_MAGIC { return Ok(None); }
-        let Ok(P2pControlMsg::Welcome { assigned_id, host_nick, host_x25519_pub_hex, .. }) =
-            serde_json::from_slice::<P2pControlMsg>(&mesh.rx_buf[4..len]) else { return Ok(None); };
-        let Some(host_pub) = hex_decode_32(&host_x25519_pub_hex) else { return Ok(None); };
+        let Ok(Ok((len, _))) = recv_res else {
+            return Ok(None);
+        };
+        if len < 4 || &mesh.rx_buf[..4] != CTRL_MAGIC {
+            return Ok(None);
+        }
+        let Ok(P2pControlMsg::Welcome {
+            assigned_id,
+            host_nick,
+            host_x25519_pub_hex,
+            ..
+        }) = serde_json::from_slice::<P2pControlMsg>(&mesh.rx_buf[4..len])
+        else {
+            return Ok(None);
+        };
+        let Some(host_pub) = hex_decode_32(&host_x25519_pub_hex) else {
+            return Ok(None);
+        };
 
         mesh.local_id = assigned_id;
         let sas = mesh.add_peer(1, host_nick.clone(), host_addr, kp.into_session(host_pub));
         Ok(Some((mesh, host_nick, sas)))
     }
 }
-
 
 // === Trwala sesja P2P (Direct + Hole Punching + Auto-Fallback na Relay STR1) ===
 const PUNCH_MAGIC: &[u8; 4] = b"STPP";
@@ -282,9 +333,15 @@ impl P2pSession {
 
     /// Wysyla probe STPP w strone peera i automatycznie przelacza na Relay po 2.5 s bez STPA.
     pub async fn tick_punch(&mut self) {
-        let Some(peer_addr) = self.peer_addr else { return; };
-        if self.transport != PeerTransport::Punching { return; }
-        let started = *self.punch_started.get_or_insert_with(std::time::Instant::now);
+        let Some(peer_addr) = self.peer_addr else {
+            return;
+        };
+        if self.transport != PeerTransport::Punching {
+            return;
+        }
+        let started = *self
+            .punch_started
+            .get_or_insert_with(std::time::Instant::now);
         if started.elapsed() >= Duration::from_millis(2500) {
             self.transport = PeerTransport::Relay;
             return;
@@ -358,7 +415,6 @@ impl P2pSession {
     }
 }
 
-
 #[derive(Debug, Clone)]
 pub enum P2pCmd {
     Stop,
@@ -385,13 +441,16 @@ impl P2pSessionHandle {
         let _ = self.cmd_tx.send(P2pCmd::UpdateAudio(settings));
     }
     pub fn snapshot(&self) -> P2pSessionStatus {
-        self.status.lock().map(|g| g.clone()).unwrap_or_else(|_| P2pSessionStatus {
-            room_code: String::new(),
-            transport: PeerTransport::Punching,
-            peer_addr: None,
-            sas_code: None,
-            peer_nick: None,
-        })
+        self.status
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| P2pSessionStatus {
+                room_code: String::new(),
+                transport: PeerTransport::Punching,
+                peer_addr: None,
+                sas_code: None,
+                peer_nick: None,
+            })
     }
 
     pub fn stop(&self) {
@@ -634,7 +693,11 @@ pub fn spawn_p2p_session(
         let _ = completion_tx.send(true);
     });
 
-    P2pSessionHandle { cmd_tx, status, completion }
+    P2pSessionHandle {
+        cmd_tx,
+        status,
+        completion,
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -643,8 +706,12 @@ mod tests {
 
     #[tokio::test]
     async fn p2p_mesh_two_peers_e2ee_audio_roundtrip() {
-        let mut alice = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 1).await.unwrap();
-        let mut bob = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 2).await.unwrap();
+        let mut alice = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 1)
+            .await
+            .unwrap();
+        let mut bob = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 2)
+            .await
+            .unwrap();
         let a_addr = alice.local_addr().unwrap();
         let b_addr = bob.local_addr().unwrap();
 
@@ -671,15 +738,22 @@ mod tests {
 
     #[tokio::test]
     async fn p2p_mesh_drops_corrupted_or_unknown_packet() {
-        let mut bob = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 2).await.unwrap();
+        let mut bob = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 2)
+            .await
+            .unwrap();
         let b_addr = bob.local_addr().unwrap();
         let attacker = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        attacker.send_to(&[0xDE, 0xAD, 0xBE, 0xEF], b_addr).await.unwrap();
+        attacker
+            .send_to(&[0xDE, 0xAD, 0xBE, 0xEF], b_addr)
+            .await
+            .unwrap();
         assert!(bob.recv_audio_frame().await.unwrap().is_none());
     }
     #[tokio::test]
     async fn p2p_invite_and_handshake_e2ee_roundtrip() {
-        let mut host = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 1).await.unwrap();
+        let mut host = P2pMesh::bind("127.0.0.1:0".parse().unwrap(), 1)
+            .await
+            .unwrap();
         let invite = P2pInvite {
             host_addr: host.local_addr().unwrap().to_string(),
             host_pub_hex: "host_ed25519".into(),
@@ -691,7 +765,10 @@ mod tests {
         assert_eq!(decoded, invite);
 
         let host_task = tokio::spawn(async move {
-            let res = host.accept_one_peer("Host", Some("secret123"), 2, Duration::from_secs(2)).await.unwrap();
+            let res = host
+                .accept_one_peer("Host", Some("secret123"), 2, Duration::from_secs(2))
+                .await
+                .unwrap();
             (host, res)
         });
 
@@ -702,7 +779,10 @@ mod tests {
             "guest_ed25519",
             Some("secret123".into()),
             Duration::from_secs(2),
-        ).await.unwrap().expect("guest joined");
+        )
+        .await
+        .unwrap()
+        .expect("guest joined");
 
         let (mut host, host_res) = host_task.await.unwrap();
         let (peer_id, peer_nick, host_sas) = host_res.expect("host accepted");

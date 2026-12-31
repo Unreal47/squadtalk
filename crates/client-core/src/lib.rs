@@ -10,12 +10,14 @@ use bytes::Bytes;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 use dsp_audio::{
-    FrameMixer, JitterBuffer, JitterPop, OpusDecoder, OpusEncoder, SpeechGuard, SpeechGuardConfig,};
+    FrameMixer, JitterBuffer, JitterPop, OpusDecoder, OpusEncoder, SpeechGuard, SpeechGuardConfig,
+};
 pub use net::stats::{LinkStats, ProcessMonitor, ProcessUsage};
 use nnnoiseless::DenoiseState;
 use protocol::{
     ChannelInfo, ChatMessage, ChatScope, ClientControlMsg, PacketHeader, PacketType,
-    ServerControlMsg, ServerGroup, ServerStats, UserInfo, FRAME_SAMPLES, MAX_UDP_PACKET, SAMPLE_RATE,
+    ServerControlMsg, ServerGroup, ServerStats, UserInfo, FRAME_SAMPLES, MAX_UDP_PACKET,
+    SAMPLE_RATE,
 };
 use tokio::sync::mpsc;
 
@@ -199,7 +201,6 @@ impl Default for AudioSettings {
             sfx_scope_channel_only: true,
             speech_guard_strength: 0.75,
             auto_leveling: false,
-
         }
     }
 }
@@ -257,19 +258,39 @@ impl WavStream {
         let mut r = std::io::BufReader::new(f);
         let mut hdr = [0u8; 12];
         r.read_exact(&mut hdr).ok()?;
-        if &hdr[0..4] != b"RIFF" || &hdr[8..12] != b"WAVE" { return None; }
+        if &hdr[0..4] != b"RIFF" || &hdr[8..12] != b"WAVE" {
+            return None;
+        }
         let mut fmt = (1u16, 1u16, 48000u32, 16u16);
         loop {
             let mut ch = [0u8; 8];
-            if r.read_exact(&mut ch).is_err() { return None; }
+            if r.read_exact(&mut ch).is_err() {
+                return None;
+            }
             let sz = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]) as usize;
             if &ch[0..4] == b"fmt " && sz >= 16 {
                 let mut b = vec![0u8; sz];
                 r.read_exact(&mut b).ok()?;
-                fmt = (u16::from_le_bytes([b[0], b[1]]), u16::from_le_bytes([b[2], b[3]]), u32::from_le_bytes([b[4], b[5], b[6], b[7]]), u16::from_le_bytes([b[14], b[15]]));
+                fmt = (
+                    u16::from_le_bytes([b[0], b[1]]),
+                    u16::from_le_bytes([b[2], b[3]]),
+                    u32::from_le_bytes([b[4], b[5], b[6], b[7]]),
+                    u16::from_le_bytes([b[14], b[15]]),
+                );
             } else if &ch[0..4] == b"data" {
                 let bps = (fmt.1 as usize * fmt.3 as usize / 8).max(1);
-                return Some(Self { reader: r, remaining_frames: sz / bps, channels: fmt.1.max(1), bits_per_sample: fmt.3, audio_format: fmt.0, sample_rate: fmt.2.max(1), gain: gain.clamp(0.0, 2.0), monitor, resample_pos: 0.0, last_sample: 0.0 });
+                return Some(Self {
+                    reader: r,
+                    remaining_frames: sz / bps,
+                    channels: fmt.1.max(1),
+                    bits_per_sample: fmt.3,
+                    audio_format: fmt.0,
+                    sample_rate: fmt.2.max(1),
+                    gain: gain.clamp(0.0, 2.0),
+                    monitor,
+                    resample_pos: 0.0,
+                    last_sample: 0.0,
+                });
             } else {
                 let _ = std::io::copy(&mut (&mut r).take(sz as u64), &mut std::io::sink());
             }
@@ -284,8 +305,14 @@ impl WavStream {
             let chunk_frames = ((target_samples - q.len()) as f64 * step).ceil() as usize + 4;
             let take_frames = chunk_frames.min(self.remaining_frames);
             let mut buf = vec![0u8; take_frames * frame_bytes];
-            let Ok(n) = self.reader.read(&mut buf) else { self.remaining_frames = 0; break; };
-            if n == 0 { self.remaining_frames = 0; break; }
+            let Ok(n) = self.reader.read(&mut buf) else {
+                self.remaining_frames = 0;
+                break;
+            };
+            if n == 0 {
+                self.remaining_frames = 0;
+                break;
+            }
             let read_frames = n / frame_bytes;
             self.remaining_frames -= read_frames;
             let mut mono = Vec::with_capacity(read_frames);
@@ -294,12 +321,14 @@ impl WavStream {
                 for c in 0..self.channels as usize {
                     let off = (f * self.channels as usize + c) * bytes_per_sample;
                     let s = if self.audio_format == 3 && bytes_per_sample == 4 {
-                        f32::from_le_bytes([buf[off], buf[off+1], buf[off+2], buf[off+3]])
+                        f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
                     } else if bytes_per_sample == 2 {
-                        i16::from_le_bytes([buf[off], buf[off+1]]) as f32 / 32768.0
+                        i16::from_le_bytes([buf[off], buf[off + 1]]) as f32 / 32768.0
                     } else if bytes_per_sample == 1 {
                         (buf[off] as f32 - 128.0) / 128.0
-                    } else { 0.0 };
+                    } else {
+                        0.0
+                    };
                     acc += s;
                 }
                 mono.push(acc / self.channels as f32);
@@ -319,7 +348,11 @@ impl WavStream {
 
 pub enum ClientCommand {
     Disconnect,
-    PlaySoundboard { path: String, gain: f32, monitor: bool },
+    PlaySoundboard {
+        path: String,
+        gain: f32,
+        monitor: bool,
+    },
     StopSoundboard,
     ClaimAdmin {
         token: String,
@@ -332,10 +365,24 @@ pub enum ClientCommand {
         target_user_id: u32,
         role: protocol::ServerRole,
     },
-    SaveGroup { group: ServerGroup },
-    DeleteGroup { group_id: String },
-    SetUserGroups { target_user_id: u32, group_ids: Vec<String> },
-    SetChannelGroups { room_id: u16, group_ids: Vec<String> },
+    SaveGroup {
+        group: ServerGroup,
+    },
+    DeleteGroup {
+        group_id: String,
+    },
+    SetUserGroups {
+        target_user_id: u32,
+        group_ids: Vec<String>,
+    },
+    SetChannelGroups {
+        room_id: u16,
+        group_ids: Vec<String>,
+    },
+    UpdateServerSettings {
+        name: String,
+        max_clients: u32,
+    },
     RotateAdminToken,
     CheckServerUpdate,
     ApplyServerUpdate,
@@ -453,7 +500,10 @@ pub enum ClientEvent {
         from_nick: String,
         message: String,
     },
-    AudioStateChanged { muted: bool, deafened: bool },
+    AudioStateChanged {
+        muted: bool,
+        deafened: bool,
+    },
     Connected {
         server_addr: String,
         server_name: String,
@@ -474,6 +524,8 @@ pub enum ClientEvent {
         channels: Vec<ChannelInfo>,
         users: Vec<UserInfo>,
         groups: Vec<ServerGroup>,
+        server_name: Option<String>,
+        max_clients: Option<u32>,
     },
     JoinedRoom {
         room_id: u16,
@@ -526,7 +578,11 @@ struct StateCache {
 impl StateCache {
     fn new(channels: Vec<ChannelInfo>, users: Vec<UserInfo>, groups: Vec<ServerGroup>) -> Self {
         let users = users.into_iter().map(|user| (user.user_id, user)).collect();
-        Self { channels, users, groups }
+        Self {
+            channels,
+            users,
+            groups,
+        }
     }
 
     fn apply(
@@ -539,7 +595,8 @@ impl StateCache {
         for id in removed_user_ids {
             self.users.remove(&id);
         }
-        self.users.extend(users.into_iter().map(|user| (user.user_id, user)));
+        self.users
+            .extend(users.into_iter().map(|user| (user.user_id, user)));
         if let Some(channels) = channels {
             self.channels = channels;
         }
@@ -833,33 +890,33 @@ pub(crate) fn open_output_stream(
 
     let stream = match sample_format {
         SampleFormat::F32 => {
-    let mut last_sample = 0.0f32;
-    device.build_output_stream(
-        &stream_cfg,
-        move |data: &mut [f32], _| {
-            for frame in data.chunks_mut(out_channels) {
-                let sample = match spk_rx.pop() {
-                    Ok(s) => {
-                        last_sample = s.clamp(-1.0, 1.0);
-                        last_sample
-                    }
-                    Err(_) => {
-                        last_sample *= 0.85;
-                        if last_sample.abs() < 1e-4 {
-                            last_sample = 0.0;
+            let mut last_sample = 0.0f32;
+            device.build_output_stream(
+                &stream_cfg,
+                move |data: &mut [f32], _| {
+                    for frame in data.chunks_mut(out_channels) {
+                        let sample = match spk_rx.pop() {
+                            Ok(s) => {
+                                last_sample = s.clamp(-1.0, 1.0);
+                                last_sample
+                            }
+                            Err(_) => {
+                                last_sample *= 0.85;
+                                if last_sample.abs() < 1e-4 {
+                                    last_sample = 0.0;
+                                }
+                                last_sample
+                            }
+                        };
+                        for ch in frame {
+                            *ch = sample;
                         }
-                        last_sample
                     }
-                };
-                for ch in frame {
-                    *ch = sample;
-                }
-            }
-        },
-        err_fn,
-        None,
-    )?
-}
+                },
+                err_fn,
+                None,
+            )?
+        }
         SampleFormat::I16 => device.build_output_stream(
             &stream_cfg,
             move |data: &mut [i16], _| {
@@ -1129,7 +1186,11 @@ pub async fn run_voice_session(
     let mut voice_loss = VoiceLoss::default();
     let mut latest_mic_level: f32 = 0.0;
     let mut tx_hold_frames: u8 = 0;
-    let mut sfx_gain_current: f32 = if audio.sfx_enabled { audio.sfx_volume } else { 0.0 };
+    let mut sfx_gain_current: f32 = if audio.sfx_enabled {
+        audio.sfx_volume
+    } else {
+        0.0
+    };
 
     let mut pcm_in = [0.0f32; FRAME_SAMPLES];
     let mut mixed = [0.0f32; FRAME_SAMPLES];
@@ -1328,6 +1389,12 @@ pub async fn run_voice_session(
                             room_id, name, desc, password, max_users, min_role, parent_id,
                         });
                     }
+                    ClientCommand::UpdateServerSettings { name, max_clients } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::UpdateServerSettings {
+                            name,
+                            max_clients,
+                        });
+                    }
                     ClientCommand::CreateChannelInvite { room_id, max_uses, expires_in_secs, role } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::CreateChannelInvite {
                             room_id, max_uses, expires_in_secs, role,
@@ -1432,8 +1499,20 @@ pub async fn run_voice_session(
                             message,
                         });
                     }
-                    ServerControlMsg::StateUpdated { channels, users, groups } => {
-                        let _ = event_tx.send(ClientEvent::StateUpdated { channels, users, groups });
+                    ServerControlMsg::StateUpdated {
+                        channels,
+                        users,
+                        groups,
+                        server_name,
+                        max_clients,
+                    } => {
+                        let _ = event_tx.send(ClientEvent::StateUpdated {
+                            channels,
+                            users,
+                            groups,
+                            server_name,
+                            max_clients,
+                        });
                     }
                     ServerControlMsg::StateDelta { users, removed_user_ids, channels, groups } => {
                         state_cache.apply(users, removed_user_ids, channels, groups);
@@ -1441,6 +1520,8 @@ pub async fn run_voice_session(
                             channels: state_cache.channels.clone(),
                             users: state_cache.users.values().cloned().collect(),
                             groups: state_cache.groups.clone(),
+                            server_name: None,
+                            max_clients: None,
                         });
                     }
                     ServerControlMsg::ChannelInviteCreated { invite } => {
@@ -1764,26 +1845,44 @@ impl SoundboardStream {
             use symphonia::core::meta::MetadataOptions;
             use symphonia::core::probe::Hint;
 
-            let Ok(file) = File::open(&path_owned) else { return; };
+            let Ok(file) = File::open(&path_owned) else {
+                return;
+            };
             let mss = MediaSourceStream::new(Box::new(file), Default::default());
             let mut hint = Hint::new();
-            if let Some(ext) = std::path::Path::new(&path_owned).extension().and_then(|e| e.to_str()) {
+            if let Some(ext) = std::path::Path::new(&path_owned)
+                .extension()
+                .and_then(|e| e.to_str())
+            {
                 hint.with_extension(ext);
             }
 
-            let Ok(probed) = symphonia::default::get_probe()
-                .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
-            else { return; };
+            let Ok(probed) = symphonia::default::get_probe().format(
+                &hint,
+                mss,
+                &FormatOptions::default(),
+                &MetadataOptions::default(),
+            ) else {
+                return;
+            };
             let mut format = probed.format;
-            let Some(track) = format.default_track() else { return; };
+            let Some(track) = format.default_track() else {
+                return;
+            };
             let track_id = track.id;
             let src_sr = track.codec_params.sample_rate.unwrap_or(target_sr);
             let Ok(mut decoder) = symphonia::default::get_codecs()
                 .make(&track.codec_params, &DecoderOptions::default())
-            else { return; };
+            else {
+                return;
+            };
 
             let mut sample_buf: Option<SampleBuffer<f32>> = None;
-            let ratio = if src_sr > 0 { src_sr as f64 / target_sr as f64 } else { 1.0 };
+            let ratio = if src_sr > 0 {
+                src_sr as f64 / target_sr as f64
+            } else {
+                1.0
+            };
             let mut frac_pos = 0.0f64;
             let mut prev_s = 0.0f32;
             let mut has_prev = false;
@@ -1802,7 +1901,9 @@ impl SoundboardStream {
                 };
                 let spec = *decoded.spec();
                 let ch = spec.channels.count().max(1);
-                let buf = sample_buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
+                let buf = sample_buf.get_or_insert_with(|| {
+                    SampleBuffer::<f32>::new(decoded.capacity() as u64, spec)
+                });
                 if buf.capacity() < decoded.frames() * ch {
                     *buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
                 }
@@ -1840,7 +1941,12 @@ impl SoundboardStream {
             }
         });
 
-        Some(Self { rx, stop, gain: gain.clamp(0.0, 2.0), done: false })
+        Some(Self {
+            rx,
+            stop,
+            gain: gain.clamp(0.0, 2.0),
+            done: false,
+        })
     }
 
     fn fill_queues(

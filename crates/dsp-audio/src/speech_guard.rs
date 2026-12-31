@@ -140,7 +140,8 @@ impl SpeechGuard {
         let crest_ratio = self.env_fast / (self.env_slow + 1e-5);
 
         // Impuls jest ostry i krótki; mowa ma wyższy RMS i stabilniejsze obwiednie
-        let is_transient_spike = crest_ratio > 3.6 && peak_diff > 0.18 && rms < self.cfg.speech_rms_threshold * 2.2;
+        let is_transient_spike =
+            crest_ratio > 3.6 && peak_diff > 0.18 && rms < self.cfg.speech_rms_threshold * 2.2;
         if is_transient_spike {
             self.transient_frames = 2;
         } else if self.transient_frames > 0 {

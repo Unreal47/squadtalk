@@ -44,7 +44,10 @@ impl E2eeKeypair {
         sas_hasher.update(SAS_DOMAIN);
         sas_hasher.update(key_bytes);
         let sas_digest = sas_hasher.finalize();
-        let safety_code = format!("{:02X}{:02X}-{:02X}", sas_digest[0], sas_digest[1], sas_digest[2]);
+        let safety_code = format!(
+            "{:02X}{:02X}-{:02X}",
+            sas_digest[0], sas_digest[1], sas_digest[2]
+        );
 
         E2eeSession {
             cipher: ChaCha20Poly1305::new(Key::from_slice(&key_bytes)),
@@ -70,16 +73,36 @@ impl E2eeSession {
         n
     }
 
-    pub fn encrypt_frame(&self, sender_id: u32, seq: u64, opus_frame: &[u8]) -> Result<Vec<u8>, ()> {
+    pub fn encrypt_frame(
+        &self,
+        sender_id: u32,
+        seq: u64,
+        opus_frame: &[u8],
+    ) -> Result<Vec<u8>, ()> {
         let nonce_bytes = Self::make_nonce(sender_id, seq);
-        let payload = Payload { msg: opus_frame, aad: &nonce_bytes };
-        self.cipher.encrypt(Nonce::from_slice(&nonce_bytes), payload).map_err(|_| ())
+        let payload = Payload {
+            msg: opus_frame,
+            aad: &nonce_bytes,
+        };
+        self.cipher
+            .encrypt(Nonce::from_slice(&nonce_bytes), payload)
+            .map_err(|_| ())
     }
 
-    pub fn decrypt_frame(&self, sender_id: u32, seq: u64, ciphertext: &[u8]) -> Result<Vec<u8>, ()> {
+    pub fn decrypt_frame(
+        &self,
+        sender_id: u32,
+        seq: u64,
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, ()> {
         let nonce_bytes = Self::make_nonce(sender_id, seq);
-        let payload = Payload { msg: ciphertext, aad: &nonce_bytes };
-        self.cipher.decrypt(Nonce::from_slice(&nonce_bytes), payload).map_err(|_| ())
+        let payload = Payload {
+            msg: ciphertext,
+            aad: &nonce_bytes,
+        };
+        self.cipher
+            .decrypt(Nonce::from_slice(&nonce_bytes), payload)
+            .map_err(|_| ())
     }
 }
 

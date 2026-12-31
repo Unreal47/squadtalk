@@ -240,6 +240,19 @@ html, body {
     min-height: 32px;
 }
 
+.favorites-bar.hidden {
+    display: none;
+}
+
+.admin-server-settings {
+    align-items: end;
+    flex-wrap: wrap;
+}
+
+.admin-server-settings .modal-field {
+    flex: 1 1 180px;
+}
+
 .fav-label {
     font-size: 11px;
     font-weight: 600;

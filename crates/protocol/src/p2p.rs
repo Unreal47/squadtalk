@@ -69,8 +69,7 @@ impl P2pAudioFrame {
         }
         let sender_id = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         let seq = u64::from_be_bytes([
-            bytes[4], bytes[5], bytes[6], bytes[7],
-            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11],
         ]);
         Some(Self {
             sender_id,

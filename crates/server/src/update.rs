@@ -1,11 +1,11 @@
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 use std::process::Command;
 
@@ -83,9 +83,14 @@ pub async fn run_server_update(current_version: &str, check_only: bool) -> Resul
     let api_url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let rel: GhRelease = client
         .get(&api_url)
-        .send().await.map_err(|e| format!("release request failed: {e}"))?
-        .error_for_status().map_err(|e| format!("release status error: {e}"))?
-        .json().await.map_err(|e| format!("release json error: {e}"))?;
+        .send()
+        .await
+        .map_err(|e| format!("release request failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("release status error: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("release json error: {e}"))?;
 
     let latest_clean = rel.tag_name.trim_start_matches('v');
     if latest_clean.is_empty() || latest_clean == current_version {
@@ -93,7 +98,10 @@ pub async fn run_server_update(current_version: &str, check_only: bool) -> Resul
         return Ok(false);
     }
 
-    println!("[update] new version available: {} -> {}", current_version, rel.tag_name);
+    println!(
+        "[update] new version available: {} -> {}",
+        current_version, rel.tag_name
+    );
     if check_only {
         return Ok(true);
     }
@@ -105,48 +113,77 @@ pub async fn run_server_update(current_version: &str, check_only: bool) -> Resul
     };
     let sha_name = format!("{bin_name}.sha256");
     let sig_name = format!("{bin_name}.sig");
-    let bin = rel.assets.iter().find(|a| a.name == bin_name)
+    let bin = rel
+        .assets
+        .iter()
+        .find(|a| a.name == bin_name)
         .ok_or_else(|| format!("missing asset {bin_name}"))?;
-    let sha = rel.assets.iter().find(|a| a.name == sha_name)
+    let sha = rel
+        .assets
+        .iter()
+        .find(|a| a.name == sha_name)
         .ok_or_else(|| format!("missing asset {sha_name}"))?;
-    let sig = rel.assets.iter().find(|a| a.name == sig_name)
+    let sig = rel
+        .assets
+        .iter()
+        .find(|a| a.name == sig_name)
         .ok_or_else(|| format!("missing signed asset {sig_name}"))?;
 
-    let bin_bytes = client.get(&bin.browser_download_url)
-        .send().await.map_err(|e| format!("binary download failed: {e}"))?
-        .error_for_status().map_err(|e| format!("binary status error: {e}"))?
-        .bytes().await.map_err(|e| format!("binary read error: {e}"))?;
+    let bin_bytes = client
+        .get(&bin.browser_download_url)
+        .send()
+        .await
+        .map_err(|e| format!("binary download failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("binary status error: {e}"))?
+        .bytes()
+        .await
+        .map_err(|e| format!("binary read error: {e}"))?;
 
-    let sha_text = client.get(&sha.browser_download_url)
-        .send().await.map_err(|e| format!("sha256 download failed: {e}"))?
-        .error_for_status().map_err(|e| format!("sha256 status error: {e}"))?
-        .text().await.map_err(|e| format!("sha256 read error: {e}"))?;
+    let sha_text = client
+        .get(&sha.browser_download_url)
+        .send()
+        .await
+        .map_err(|e| format!("sha256 download failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("sha256 status error: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("sha256 read error: {e}"))?;
 
-    let expected = sha_text.split_whitespace().next().unwrap_or("").to_lowercase();
+    let expected = sha_text
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
     let mut hasher = Sha256::new();
     hasher.update(&bin_bytes);
     let actual = format!("{:x}", hasher.finalize());
 
     if expected.is_empty() || actual != expected {
-        return Err(format!("sha256 mismatch: expected={expected}, actual={actual}"));
+        return Err(format!(
+            "sha256 mismatch: expected={expected}, actual={actual}"
+        ));
     }
 
-    let sig_text = client.get(&sig.browser_download_url)
-        .send().await.map_err(|e| format!("signature download failed: {e}"))?
-        .error_for_status().map_err(|e| format!("signature status error: {e}"))?
-        .text().await.map_err(|e| format!("signature read error: {e}"))?;
+    let sig_text = client
+        .get(&sig.browser_download_url)
+        .send()
+        .await
+        .map_err(|e| format!("signature download failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("signature status error: {e}"))?
+        .text()
+        .await
+        .map_err(|e| format!("signature read error: {e}"))?;
     let public_key = update_public_key()?;
     let mut signed_payload = b"squadtalk-update-v1:".to_vec();
     signed_payload.extend_from_slice(actual.as_bytes());
-    net::verify_ed25519_signature(
-        &public_key,
-        &signed_payload,
-        sig_text.trim(),
-    )
-    .map_err(|_| "Ed25519 update signature verification failed".to_string())?;
+    net::verify_ed25519_signature(&public_key, &signed_payload, sig_text.trim())
+        .map_err(|_| "Ed25519 update signature verification failed".to_string())?;
 
-    let exe_path: PathBuf = std::env::current_exe()
-        .map_err(|e| format!("current_exe error: {e}"))?;
+    let exe_path: PathBuf =
+        std::env::current_exe().map_err(|e| format!("current_exe error: {e}"))?;
     #[cfg(windows)]
     {
         let stage_dir = exe_path
@@ -178,10 +215,12 @@ pub async fn run_server_update(current_version: &str, check_only: bool) -> Resul
             staged = staged_exe.display(),
             args = args,
         );
-        fs::write(&bat_path, bat)
-            .map_err(|e| format!("write Windows updater error: {e}"))?;
-        fs::write(&stage_dir.join("pending-update.txt"), rel.tag_name.as_bytes())
-            .ok();
+        fs::write(&bat_path, bat).map_err(|e| format!("write Windows updater error: {e}"))?;
+        fs::write(
+            &stage_dir.join("pending-update.txt"),
+            rel.tag_name.as_bytes(),
+        )
+        .ok();
         println!("[update] staged {} -> {}", rel.tag_name, exe_path.display());
         return Ok(true);
     }
@@ -204,7 +243,11 @@ pub async fn run_server_update(current_version: &str, check_only: bool) -> Resul
             return Err(format!("replace binary error: {e}"))?;
         }
 
-        println!("[update] installed {} -> {}", rel.tag_name, exe_path.display());
+        println!(
+            "[update] installed {} -> {}",
+            rel.tag_name,
+            exe_path.display()
+        );
         Ok(true)
     }
 }

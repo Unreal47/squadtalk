@@ -63,7 +63,9 @@ fn options() -> Result<Options> {
             println!("{USAGE}");
             std::process::exit(0);
         }
-        let value = args.next().with_context(|| format!("{name} needs a value\n{USAGE}"))?;
+        let value = args
+            .next()
+            .with_context(|| format!("{name} needs a value\n{USAGE}"))?;
         match name.as_str() {
             "--server" => options.server = value.parse()?,
             "--clients" => options.clients = value.parse()?,
@@ -93,7 +95,12 @@ async fn read_frame(recv: &mut quinn::RecvStream, buffer: &mut Vec<u8>) -> Resul
     Ok(())
 }
 
-async fn bot(index: usize, options: Arc<Options>, shared: Arc<Shared>, key_dir: std::path::PathBuf) {
+async fn bot(
+    index: usize,
+    options: Arc<Options>,
+    shared: Arc<Shared>,
+    key_dir: std::path::PathBuf,
+) {
     if let Err(error) = run_bot(index, &options, &shared, &key_dir).await {
         shared.failed.fetch_add(1, Ordering::Relaxed);
         let mut first = shared.first_error.lock().unwrap();
@@ -114,15 +121,18 @@ async fn run_bot(
     else {
         bail!("expected a challenge");
     };
-    net::send_control(&mut send, &ClientControlMsg::Hello {
-        nick: format!("bot{index}"),
-        public_key_hex: identity.public_key_hex.clone(),
-        signature_hex: identity.sign_challenge(&challenge_hex)?,
-        muted: false,
-        deafened: false,
-        password: None,
-        supports_delta: true,
-    })
+    net::send_control(
+        &mut send,
+        &ClientControlMsg::Hello {
+            nick: format!("bot{index}"),
+            public_key_hex: identity.public_key_hex.clone(),
+            signature_hex: identity.sign_challenge(&challenge_hex)?,
+            muted: false,
+            deafened: false,
+            password: None,
+            supports_delta: true,
+        },
+    )
     .await?;
     match net::recv_control(&mut recv).await? {
         ServerControlMsg::Welcome { .. } => {}
@@ -132,25 +142,37 @@ async fn run_bot(
 
     let room = 1 + (index % options.rooms as usize) as u16;
     if room != 1 {
-        net::send_control(&mut send, &ClientControlMsg::SwitchRoom {
-            room_id: room,
-            password: None,
-            invite_code: None,
-        })
+        net::send_control(
+            &mut send,
+            &ClientControlMsg::SwitchRoom {
+                room_id: room,
+                password: None,
+                invite_code: None,
+            },
+        )
         .await?;
     }
     let observer = index == 0 && options.token.is_some();
     if let Some(token) = options.token.as_ref().filter(|_| observer) {
-        net::send_control(&mut send, &ClientControlMsg::ClaimAdmin { token: token.clone() }).await?;
+        net::send_control(
+            &mut send,
+            &ClientControlMsg::ClaimAdmin {
+                token: token.clone(),
+            },
+        )
+        .await?;
     }
 
     let control_shared = Arc::clone(shared);
     let control = tokio::spawn(async move {
         let mut frame = Vec::new();
         while read_frame(&mut recv, &mut frame).await.is_ok() {
-            control_shared.control_bytes.fetch_add(frame.len() as u64, Ordering::Relaxed);
+            control_shared
+                .control_bytes
+                .fetch_add(frame.len() as u64, Ordering::Relaxed);
             if observer && frame.starts_with(br#"{"type":"serverStats""#) {
-                if let Ok(ServerControlMsg::ServerStats { stats }) = serde_json::from_slice(&frame) {
+                if let Ok(ServerControlMsg::ServerStats { stats }) = serde_json::from_slice(&frame)
+                {
                     *control_shared.server_stats.lock().unwrap() = Some(stats);
                 }
             }
@@ -161,8 +183,12 @@ async fn run_bot(
     let voice_shared = Arc::clone(shared);
     let voice = tokio::spawn(async move {
         while let Ok(data) = voice_conn.read_datagram().await {
-            let Ok((_, payload)) = protocol::decode(&data) else { continue };
-            let Some(sent) = payload.get(..8) else { continue };
+            let Ok((_, payload)) = protocol::decode(&data) else {
+                continue;
+            };
+            let Some(sent) = payload.get(..8) else {
+                continue;
+            };
             let sent = u64::from_be_bytes(sent.try_into().unwrap());
             let now = voice_shared.started.elapsed().as_micros() as u64;
             let ms = (now.saturating_sub(sent) / 1000) as usize;
@@ -198,7 +224,8 @@ async fn run_bot(
         }
         if speaker && shared.talking.load(Ordering::Relaxed) {
             sequence += 1;
-            payload[..8].copy_from_slice(&(shared.started.elapsed().as_micros() as u64).to_be_bytes());
+            payload[..8]
+                .copy_from_slice(&(shared.started.elapsed().as_micros() as u64).to_be_bytes());
             let header = PacketHeader::voice(room, 0, sequence, sequence.wrapping_mul(960));
             let length = protocol::encode(&header, &payload, &mut packet)?;
             match conn.send_datagram(Bytes::copy_from_slice(&packet[..length])) {
@@ -251,11 +278,18 @@ async fn main() -> Result<()> {
 
     let mut bots = Vec::new();
     for index in 0..options.clients {
-        bots.push(tokio::spawn(bot(index, Arc::clone(&options), Arc::clone(&shared), key_dir.clone())));
+        bots.push(tokio::spawn(bot(
+            index,
+            Arc::clone(&options),
+            Arc::clone(&shared),
+            key_dir.clone(),
+        )));
         tokio::time::sleep(options.ramp).await;
     }
     let deadline = Instant::now() + Duration::from_secs(60);
-    while load(&shared.connected) + load(&shared.failed) < options.clients as u64 && Instant::now() < deadline {
+    while load(&shared.connected) + load(&shared.failed) < options.clients as u64
+        && Instant::now() < deadline
+    {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     println!(
@@ -295,8 +329,15 @@ async fn main() -> Result<()> {
     let expected = (load(&shared.sent) as f64 * listeners_per_packet) as u64;
     let received = load(&shared.received);
 
-    println!("Still connected: {}", load(&shared.connected) - load(&shared.dropped));
-    println!("Voice sent: {}, send errors: {}", load(&shared.sent), load(&shared.send_errors));
+    println!(
+        "Still connected: {}",
+        load(&shared.connected) - load(&shared.dropped)
+    );
+    println!(
+        "Voice sent: {}, send errors: {}",
+        load(&shared.sent),
+        load(&shared.send_errors)
+    );
     println!(
         "Voice delivered: {received}/{expected} ({:.2}%)",
         received as f64 * 100.0 / expected.max(1) as f64
@@ -328,7 +369,10 @@ async fn main() -> Result<()> {
     shared.stopping.store(true, Ordering::Relaxed);
     for bot in bots {
         // Bots still connecting after the deadline are cancelled.
-        if tokio::time::timeout(Duration::from_secs(5), bot).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(5), bot)
+            .await
+            .is_err()
+        {
             break;
         }
     }

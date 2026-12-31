@@ -50,9 +50,14 @@ async fn fetch_latest_release() -> Result<GhRelease, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     client
         .get(&url)
-        .send().await.map_err(|e| format!("release request failed: {e}"))?
-        .error_for_status().map_err(|e| format!("release status error: {e}"))?
-        .json().await.map_err(|e| format!("release json error: {e}"))
+        .send()
+        .await
+        .map_err(|e| format!("release request failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("release status error: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("release json error: {e}"))
 }
 
 #[tauri::command]
@@ -110,7 +115,10 @@ pub async fn check_update() -> Result<UpdateInfo, String> {
 }
 
 #[tauri::command]
-pub async fn apply_update(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>) -> Result<String, String> {
+pub async fn apply_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<String, String> {
     #[cfg(not(windows))]
     {
         let _ = (app, state);
@@ -133,23 +141,41 @@ pub async fn apply_update(app: tauri::AppHandle, state: tauri::State<'_, crate::
             .build()
             .map_err(|e| format!("http client error: {e}"))?;
 
-        let bin_bytes = client.get(&bin_url)
-            .send().await.map_err(|e| format!("download failed: {e}"))?
-            .error_for_status().map_err(|e| format!("download status error: {e}"))?
-            .bytes().await.map_err(|e| format!("read bytes error: {e}"))?;
+        let bin_bytes = client
+            .get(&bin_url)
+            .send()
+            .await
+            .map_err(|e| format!("download failed: {e}"))?
+            .error_for_status()
+            .map_err(|e| format!("download status error: {e}"))?
+            .bytes()
+            .await
+            .map_err(|e| format!("read bytes error: {e}"))?;
 
-        let sha_text = client.get(&sha_url)
-            .send().await.map_err(|e| format!("sha256 download failed: {e}"))?
-            .error_for_status().map_err(|e| format!("sha256 status error: {e}"))?
-            .text().await.map_err(|e| format!("sha256 read error: {e}"))?;
+        let sha_text = client
+            .get(&sha_url)
+            .send()
+            .await
+            .map_err(|e| format!("sha256 download failed: {e}"))?
+            .error_for_status()
+            .map_err(|e| format!("sha256 status error: {e}"))?
+            .text()
+            .await
+            .map_err(|e| format!("sha256 read error: {e}"))?;
 
-        let expected = sha_text.split_whitespace().next().unwrap_or("").to_lowercase();
+        let expected = sha_text
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
         let mut hasher = Sha256::new();
         hasher.update(&bin_bytes);
         let actual = format!("{:x}", hasher.finalize());
 
         if expected.is_empty() || actual != expected {
-            return Err(format!("sha256 mismatch: expected={expected}, actual={actual}"));
+            return Err(format!(
+                "sha256 mismatch: expected={expected}, actual={actual}"
+            ));
         }
 
         let current_exe = std::env::current_exe().map_err(|e| format!("current_exe error: {e}"))?;
@@ -168,13 +194,31 @@ pub async fn apply_update(app: tauri::AppHandle, state: tauri::State<'_, crate::
         fs::write(&bat_path, bat).map_err(|e| format!("write bat error: {e}"))?;
 
         let completions = {
-            let lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
-            lifecycle.completions.iter().chain(&lifecycle.p2p_completions).cloned().collect()
+            let lifecycle = state
+                .session_lifecycle
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            lifecycle
+                .completions
+                .iter()
+                .chain(&lifecycle.p2p_completions)
+                .cloned()
+                .collect()
         };
-        if let Some(session) = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(session) = state
+            .p2p_session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             session.stop();
         }
-        crate::disconnect_for_update(&state.session, completions, std::time::Duration::from_secs(15)).await?;
+        crate::disconnect_for_update(
+            &state.session,
+            completions,
+            std::time::Duration::from_secs(15),
+        )
+        .await?;
 
         Command::new("cmd.exe")
             .args(["/C", bat_path.to_str().unwrap_or("")])

@@ -6,23 +6,20 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub mod i18n;
-pub mod update;
+mod sync;
 #[cfg(test)]
 mod tests;
-mod sync;
+pub mod update;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use bytes::Bytes;
 use net::stats::ProcessMonitor;
 use protocol::{
-    ChannelInfo, ChatMessage, ChatScope, ClientControlMsg, PacketType, ServerControlMsg, UserInfo,
+    AdminAuditEntry, ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ClientControlMsg,
+    GroupPermission, PacketType, ServerControlMsg, ServerGroup, ServerRole, ServerStats, UserInfo,
     MAX_CHANNEL_DESC_LEN, MAX_CHANNEL_NAME_LEN, MAX_CHAT_TEXT_LEN, MAX_IMAGE_DIMENSION,
     MAX_IMAGE_PIXELS, MAX_IMAGE_RAW_BYTES, MAX_KICK_REASON_LEN, MAX_NICK_LEN, MAX_UDP_PACKET,
-    ServerRole,
-    ChannelPermissions,
-    AdminAuditEntry,
-    GroupPermission, ServerGroup, ServerStats,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, Notify};
@@ -190,48 +187,95 @@ impl Default for GroupData {
             id: GUEST_GROUP_ID.into(),
             name: "Guest".into(),
             permissions: vec![
-                GroupPermission::Join, GroupPermission::Speak, GroupPermission::Chat,
-                GroupPermission::SendImages, GroupPermission::Poke, GroupPermission::ReactChat,
-                GroupPermission::EditOwnMessages, GroupPermission::DeleteOwnMessages,
+                GroupPermission::Join,
+                GroupPermission::Speak,
+                GroupPermission::Chat,
+                GroupPermission::SendImages,
+                GroupPermission::Poke,
+                GroupPermission::ReactChat,
+                GroupPermission::EditOwnMessages,
+                GroupPermission::DeleteOwnMessages,
             ],
         };
-        Self { groups: BTreeMap::from([(guest.id.clone(), guest)]), assignments: HashMap::new() }
+        Self {
+            groups: BTreeMap::from([(guest.id.clone(), guest)]),
+            assignments: HashMap::new(),
+        }
     }
 }
 
 const ALL_GROUP_PERMISSIONS: &[GroupPermission] = &[
-    GroupPermission::Join, GroupPermission::Speak, GroupPermission::Chat,
-    GroupPermission::SendImages, GroupPermission::Poke, GroupPermission::ReactChat,
-    GroupPermission::EditOwnMessages, GroupPermission::DeleteOwnMessages,
-    GroupPermission::CreateChannel, GroupPermission::EditChannel,
-    GroupPermission::DeleteChannel, GroupPermission::ManageChannelPermissions,
-    GroupPermission::Mute, GroupPermission::Deafen, GroupPermission::Move,
-    GroupPermission::Kick, GroupPermission::Ban, GroupPermission::Unban,
-    GroupPermission::Warn, GroupPermission::Timeout, GroupPermission::EditOthersMessages,
-    GroupPermission::DeleteOthersMessages, GroupPermission::ManageGroups,
+    GroupPermission::Join,
+    GroupPermission::Speak,
+    GroupPermission::Chat,
+    GroupPermission::SendImages,
+    GroupPermission::Poke,
+    GroupPermission::ReactChat,
+    GroupPermission::EditOwnMessages,
+    GroupPermission::DeleteOwnMessages,
+    GroupPermission::CreateChannel,
+    GroupPermission::EditChannel,
+    GroupPermission::DeleteChannel,
+    GroupPermission::ManageChannelPermissions,
+    GroupPermission::Mute,
+    GroupPermission::Deafen,
+    GroupPermission::Move,
+    GroupPermission::Kick,
+    GroupPermission::Ban,
+    GroupPermission::Unban,
+    GroupPermission::Warn,
+    GroupPermission::Timeout,
+    GroupPermission::EditOthersMessages,
+    GroupPermission::DeleteOthersMessages,
+    GroupPermission::ManageGroups,
 ];
 
 impl GroupData {
-    fn has_permission(&self, identity: &str, role: ServerRole, permission: GroupPermission) -> bool {
+    fn has_permission(
+        &self,
+        identity: &str,
+        role: ServerRole,
+        permission: GroupPermission,
+    ) -> bool {
         if role >= ServerRole::Administrator {
             return true;
         }
-        if role == ServerRole::Moderator && matches!(permission,
-            GroupPermission::Join | GroupPermission::Speak | GroupPermission::Chat
-            | GroupPermission::SendImages | GroupPermission::Poke | GroupPermission::ReactChat
-            | GroupPermission::EditOwnMessages | GroupPermission::DeleteOwnMessages
-            | GroupPermission::Mute | GroupPermission::Deafen | GroupPermission::Move
-            | GroupPermission::Kick | GroupPermission::Warn | GroupPermission::Timeout
-            | GroupPermission::EditOthersMessages | GroupPermission::DeleteOthersMessages)
+        if role == ServerRole::Moderator
+            && matches!(
+                permission,
+                GroupPermission::Join
+                    | GroupPermission::Speak
+                    | GroupPermission::Chat
+                    | GroupPermission::SendImages
+                    | GroupPermission::Poke
+                    | GroupPermission::ReactChat
+                    | GroupPermission::EditOwnMessages
+                    | GroupPermission::DeleteOwnMessages
+                    | GroupPermission::Mute
+                    | GroupPermission::Deafen
+                    | GroupPermission::Move
+                    | GroupPermission::Kick
+                    | GroupPermission::Warn
+                    | GroupPermission::Timeout
+                    | GroupPermission::EditOthersMessages
+                    | GroupPermission::DeleteOthersMessages
+            )
         {
             return true;
         }
         let assigned = self.assignments.get(identity);
         if let Some(ids) = assigned.filter(|ids| !ids.is_empty()) {
-            ids.iter().any(|id| self.groups.get(id).is_some_and(|group| group.permissions.contains(&permission)))
+            ids.iter().any(|id| {
+                self.groups
+                    .get(id)
+                    .is_some_and(|group| group.permissions.contains(&permission))
+            })
         } else {
-            role == ServerRole::User && self.groups.get(GUEST_GROUP_ID)
-                .is_some_and(|guest| guest.permissions.contains(&permission))
+            role == ServerRole::User
+                && self
+                    .groups
+                    .get(GUEST_GROUP_ID)
+                    .is_some_and(|guest| guest.permissions.contains(&permission))
         }
     }
 
@@ -250,12 +294,22 @@ impl GroupData {
             permissions.extend(ALL_GROUP_PERMISSIONS.iter().copied());
         } else if role == ServerRole::Moderator {
             permissions.extend([
-                GroupPermission::Join, GroupPermission::Speak, GroupPermission::Chat,
-                GroupPermission::SendImages, GroupPermission::Poke, GroupPermission::ReactChat,
-                GroupPermission::EditOwnMessages, GroupPermission::DeleteOwnMessages,
-                GroupPermission::Mute, GroupPermission::Deafen, GroupPermission::Move,
-                GroupPermission::Kick, GroupPermission::Warn, GroupPermission::Timeout,
-                GroupPermission::EditOthersMessages, GroupPermission::DeleteOthersMessages,
+                GroupPermission::Join,
+                GroupPermission::Speak,
+                GroupPermission::Chat,
+                GroupPermission::SendImages,
+                GroupPermission::Poke,
+                GroupPermission::ReactChat,
+                GroupPermission::EditOwnMessages,
+                GroupPermission::DeleteOwnMessages,
+                GroupPermission::Mute,
+                GroupPermission::Deafen,
+                GroupPermission::Move,
+                GroupPermission::Kick,
+                GroupPermission::Warn,
+                GroupPermission::Timeout,
+                GroupPermission::EditOthersMessages,
+                GroupPermission::DeleteOthersMessages,
             ]);
         }
         for id in self.groups_for(identity, role) {
@@ -273,13 +327,18 @@ fn load_groups(path: &Path) -> anyhow::Result<GroupData> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => GroupData::default(),
         Err(err) => return Err(err.into()),
     };
-    anyhow::ensure!(data.groups.contains_key(GUEST_GROUP_ID), "Guest group is missing");
+    anyhow::ensure!(
+        data.groups.contains_key(GUEST_GROUP_ID),
+        "Guest group is missing"
+    );
     for (id, group) in &data.groups {
         anyhow::ensure!(*id == group.id, "Group ID does not match its key");
     }
     for groups in data.assignments.values() {
         anyhow::ensure!(
-            groups.iter().all(|id| id != GUEST_GROUP_ID && data.groups.contains_key(id)),
+            groups
+                .iter()
+                .all(|id| id != GUEST_GROUP_ID && data.groups.contains_key(id)),
             "Group assignment references an invalid group"
         );
     }
@@ -295,7 +354,10 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let suffix = net::hex_encode(&net::random_bytes::<8>()?);
     let temp = path.with_extension(format!("json.{suffix}.tmp"));
     let result = (|| -> anyhow::Result<()> {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&temp, path)?;
@@ -457,6 +519,7 @@ struct ServerState {
     server_info: String,
     max_clients: u32,
     server_password: String,
+    server_info_path: PathBuf,
     admin_token: String,
     admin_token_path: PathBuf,
     admin_identities: HashMap<String, ServerRole>,
@@ -504,13 +567,7 @@ impl Drop for ConnGuard {
 }
 
 impl ServerState {
-    fn audit(
-        &mut self,
-        actor_user_id: u32,
-        actor_nick: &str,
-        action: &str,
-        target: &str,
-    ) {
+    fn audit(&mut self, actor_user_id: u32, actor_nick: &str, action: &str, target: &str) {
         self.next_log_seq = self.next_log_seq.saturating_add(1);
         let entry = AdminAuditEntry {
             seq: self.next_log_seq,
@@ -524,28 +581,34 @@ impl ServerState {
         while self.audit_logs.len() > MAX_LOGS {
             self.audit_logs.pop_front();
         }
-        if let Ok(json) = serde_json::to_string_pretty(
-            &self.audit_logs.iter().cloned().collect::<Vec<_>>()
-        ) {
+        if let Ok(json) =
+            serde_json::to_string_pretty(&self.audit_logs.iter().cloned().collect::<Vec<_>>())
+        {
             let _ = std::fs::write(&self.audit_path, json);
         }
     }
     fn has_permission(&self, user_id: u32, permission: GroupPermission) -> bool {
         self.clients.get(&user_id).is_some_and(|client| {
-            self.groups.has_permission(&client.identity_id, client.role, permission)
+            self.groups
+                .has_permission(&client.identity_id, client.role, permission)
         })
     }
 
     fn can_access_channel(&self, client: &ClientHandle, room_id: u16) -> bool {
         self.channels.get(&room_id).is_some_and(|channel| {
             client.role >= channel.meta.min_role
-                || self.groups.groups_for(&client.identity_id, client.role).iter()
+                || self
+                    .groups
+                    .groups_for(&client.identity_id, client.role)
+                    .iter()
                     .any(|id| channel.meta.allowed_groups.contains(id))
         })
     }
 
     fn channel_permission(&self, user_id: u32, room_id: u16, permission: &str) -> bool {
-        let Some(client) = self.clients.get(&user_id) else { return false; };
+        let Some(client) = self.clients.get(&user_id) else {
+            return false;
+        };
         let Some(channel) = self.channels.get(&room_id) else {
             return false;
         };
@@ -554,12 +617,18 @@ impl ServerState {
         }
         let role = client.role;
         match permission {
-            "join" => self.has_permission(user_id, GroupPermission::Join)
-                && (role >= ServerRole::Administrator || channel.meta.permissions.can_join),
-            "speak" => self.has_permission(user_id, GroupPermission::Speak)
-                && (role >= ServerRole::Administrator || channel.meta.permissions.can_speak),
-            "chat" => self.has_permission(user_id, GroupPermission::Chat)
-                && (role >= ServerRole::Administrator || channel.meta.permissions.can_chat),
+            "join" => {
+                self.has_permission(user_id, GroupPermission::Join)
+                    && (role >= ServerRole::Administrator || channel.meta.permissions.can_join)
+            }
+            "speak" => {
+                self.has_permission(user_id, GroupPermission::Speak)
+                    && (role >= ServerRole::Administrator || channel.meta.permissions.can_speak)
+            }
+            "chat" => {
+                self.has_permission(user_id, GroupPermission::Chat)
+                    && (role >= ServerRole::Administrator || channel.meta.permissions.can_chat)
+            }
             "mute" => self.has_permission(user_id, GroupPermission::Mute),
             "move" => self.has_permission(user_id, GroupPermission::Move),
             "manage" => self.has_permission(user_id, GroupPermission::ManageChannelPermissions),
@@ -568,21 +637,44 @@ impl ServerState {
     }
 
     fn identity_role(&self, identity: &str) -> ServerRole {
-        let stored = self.admin_identities.get(identity).copied().unwrap_or(ServerRole::User);
-        self.clients.values().filter(|client| client.identity_id == identity)
-            .map(|client| client.role).max().unwrap_or(stored).max(stored)
+        let stored = self
+            .admin_identities
+            .get(identity)
+            .copied()
+            .unwrap_or(ServerRole::User);
+        self.clients
+            .values()
+            .filter(|client| client.identity_id == identity)
+            .map(|client| client.role)
+            .max()
+            .unwrap_or(stored)
+            .max(stored)
     }
 
-    fn can_change_groups(&self, actor_id: u32, updated: &GroupData, changed_group: Option<&str>, target: Option<&str>) -> bool {
-        let Some(actor) = self.clients.get(&actor_id) else { return false; };
-        if actor.role == ServerRole::Owner { return true; }
+    fn can_change_groups(
+        &self,
+        actor_id: u32,
+        updated: &GroupData,
+        changed_group: Option<&str>,
+        target: Option<&str>,
+    ) -> bool {
+        let Some(actor) = self.clients.get(&actor_id) else {
+            return false;
+        };
+        if actor.role == ServerRole::Owner {
+            return true;
+        }
         let actor_permissions = self.groups.permissions_for(&actor.identity_id, actor.role);
-        if !actor_permissions.contains(&GroupPermission::ManageGroups) { return false; }
+        if !actor_permissions.contains(&GroupPermission::ManageGroups) {
+            return false;
+        }
         if let Some(id) = changed_group {
             for data in [&self.groups, updated] {
                 if let Some(group) = data.groups.get(id) {
                     let permissions: HashSet<_> = group.permissions.iter().copied().collect();
-                    if !permissions.is_subset(&actor_permissions) || permissions == actor_permissions {
+                    if !permissions.is_subset(&actor_permissions)
+                        || permissions == actor_permissions
+                    {
                         return false;
                     }
                 }
@@ -590,16 +682,25 @@ impl ServerState {
         }
         let mut identities: HashSet<String> = self.groups.assignments.keys().cloned().collect();
         identities.extend(updated.assignments.keys().cloned());
-        identities.extend(self.clients.values().map(|client| client.identity_id.clone()));
-        if let Some(identity) = target { identities.insert(identity.to_string()); }
+        identities.extend(
+            self.clients
+                .values()
+                .map(|client| client.identity_id.clone()),
+        );
+        if let Some(identity) = target {
+            identities.insert(identity.to_string());
+        }
         for identity in identities {
             let role = self.identity_role(&identity);
             let before = self.groups.permissions_for(&identity, role);
             let after = updated.permissions_for(&identity, role);
             if before != after || target == Some(identity.as_str()) {
-                if identity == actor.identity_id || role == ServerRole::Owner
-                    || !before.is_subset(&actor_permissions) || before == actor_permissions
-                    || !after.is_subset(&actor_permissions) || after == actor_permissions
+                if identity == actor.identity_id
+                    || role == ServerRole::Owner
+                    || !before.is_subset(&actor_permissions)
+                    || before == actor_permissions
+                    || !after.is_subset(&actor_permissions)
+                    || after == actor_permissions
                 {
                     return false;
                 }
@@ -609,27 +710,47 @@ impl ServerState {
     }
 
     fn enforce_channel_access(&mut self) {
-        let displaced: Vec<u32> = self.clients.values()
-            .filter(|client| !self.can_access_channel(client, client.room_id)
-                || (client.room_id != DEFAULT_ROOM_ID
-                    && !self.channel_permission(client.user_id, client.room_id, "join")))
+        let displaced: Vec<u32> = self
+            .clients
+            .values()
+            .filter(|client| {
+                !self.can_access_channel(client, client.room_id)
+                    || (client.room_id != DEFAULT_ROOM_ID
+                        && !self.channel_permission(client.user_id, client.room_id, "join"))
+            })
             .map(|client| client.user_id)
             .collect();
-        if displaced.is_empty() { return; }
-        let history: Vec<ChatMessage> = self.channels.get(&DEFAULT_ROOM_ID)
-            .map(|channel| channel.history.iter().cloned().collect()).unwrap_or_default();
+        if displaced.is_empty() {
+            return;
+        }
+        let history: Vec<ChatMessage> = self
+            .channels
+            .get(&DEFAULT_ROOM_ID)
+            .map(|channel| channel.history.iter().cloned().collect())
+            .unwrap_or_default();
         for id in displaced {
-            let can_enter_lobby = self.clients.get(&id)
+            let can_enter_lobby = self
+                .clients
+                .get(&id)
                 .is_some_and(|client| self.can_access_channel(client, DEFAULT_ROOM_ID));
             if can_enter_lobby {
                 if let Some(client) = self.clients.get_mut(&id) {
                     client.room_id = DEFAULT_ROOM_ID;
-                    client.send_or_drop(ServerControlMsg::JoinedRoom { room_id: DEFAULT_ROOM_ID, history: history.clone() });
-                    client.send_or_drop(ServerControlMsg::Notice { text: self.tr.t("notice.access_revoked") });
+                    client.send_or_drop(ServerControlMsg::JoinedRoom {
+                        room_id: DEFAULT_ROOM_ID,
+                        history: history.clone(),
+                    });
+                    client.send_or_drop(ServerControlMsg::Notice {
+                        text: self.tr.t("notice.access_revoked"),
+                    });
                 }
             } else if let Some(client) = self.clients.remove(&id) {
-                self.log(format!("[ACCESS] Disconnected #{id}: no access to the default channel"));
-                client.conn.close(5u32.into(), b"default channel access denied");
+                self.log(format!(
+                    "[ACCESS] Disconnected #{id}: no access to the default channel"
+                ));
+                client
+                    .conn
+                    .close(5u32.into(), b"default channel access denied");
             }
         }
     }
@@ -740,7 +861,9 @@ impl ServerState {
     fn broadcast_chat(&self, chat: &ChatMessage) {
         for viewer in self.clients.values() {
             if chat.scope == ChatScope::Server || viewer.room_id == chat.room_id {
-                viewer.send_or_drop(ServerControlMsg::ChatBroadcast(self.chat_for_viewer(viewer, chat)));
+                viewer.send_or_drop(ServerControlMsg::ChatBroadcast(
+                    self.chat_for_viewer(viewer, chat),
+                ));
             }
         }
     }
@@ -1016,8 +1139,16 @@ async fn handle_client(
             deafened,
             password,
             supports_delta,
-        })) => (nick, public_key_hex, signature_hex, muted, deafened, password, supports_delta),
-                _ => {
+        })) => (
+            nick,
+            public_key_hex,
+            signature_hex,
+            muted,
+            deafened,
+            password,
+            supports_delta,
+        ),
+        _ => {
             conn.close(2u32.into(), b"expected hello");
             return;
         }
@@ -1040,7 +1171,8 @@ async fn handle_client(
     let identity_id = match net::verify_challenge_signature(&hello.1, &challenge, &hello.2) {
         Ok(id) => id,
         Err(_) => {
-            lock_state(&state).log(tr.tf("log.auth_invalid_sig", &[("remote", &remote.to_string())]));
+            lock_state(&state)
+                .log(tr.tf("log.auth_invalid_sig", &[("remote", &remote.to_string())]));
             let _ = net::send_control(
                 &mut send,
                 &ServerControlMsg::Error {
@@ -1056,7 +1188,8 @@ async fn handle_client(
     let is_banned = {
         let mut st = lock_state(&state);
         let now = now_ms();
-        let timed_out = st.timeouts
+        let timed_out = st
+            .timeouts
             .get(&identity_id)
             .copied()
             .is_some_and(|until| until > now);
@@ -1137,13 +1270,17 @@ async fn handle_client(
 
         let viewer = st.clients.get(&uid).expect("new client is present");
         if !st.can_access_channel(viewer, DEFAULT_ROOM_ID) {
-            let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.default_channel_denied") });
+            let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                message: tr.t("err.default_channel_denied"),
+            });
             st.clients.remove(&uid);
             return None;
         }
         let (channels, users, groups) = st.first_view(uid);
         let viewer = st.clients.get(&uid).expect("new client is present");
-        let server_history: Vec<ChatMessage> = st.server_history.iter()
+        let server_history: Vec<ChatMessage> = st
+            .server_history
+            .iter()
             .map(|chat| st.chat_for_viewer(viewer, chat))
             .collect();
         let channel_history: Vec<ChatMessage> = st
@@ -1302,7 +1439,11 @@ async fn handle_client(
                         st.admin_identities = updated_admins;
                     }
                     let mut newly_granted = false;
-                    for c in st.clients.values_mut().filter(|c| c.identity_id == identity_id) {
+                    for c in st
+                        .clients
+                        .values_mut()
+                        .filter(|c| c.identity_id == identity_id)
+                    {
                         newly_granted |= c.role != ServerRole::Owner;
                         c.role = ServerRole::Owner;
                         c.is_admin = true;
@@ -1332,6 +1473,55 @@ async fn handle_client(
                     });
                 }
             }
+            ClientControlMsg::UpdateServerSettings { name, max_clients } => {
+                let clean_name = sanitize_str(&name, 64).replace('\n', " ");
+                if clean_name.is_empty() {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
+                    continue;
+                }
+
+                let mut st = lock_state(&state);
+                if st.role(user_id) < ServerRole::Administrator {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
+                    continue;
+                }
+                let max_clients = max_clients.clamp(1, MAX_CLIENTS as u32);
+                let metadata = ServerMetaFile {
+                    name: clean_name.clone(),
+                    info: st.server_info.clone(),
+                    max_clients,
+                    password: st.server_password.clone(),
+                };
+                let encoded = match serde_json::to_vec_pretty(&metadata) {
+                    Ok(encoded) => encoded,
+                    Err(error) => {
+                        let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                            message: format!("Failed to encode server settings: {error}"),
+                        });
+                        continue;
+                    }
+                };
+                if let Err(error) = write_atomic(&st.server_info_path, &encoded) {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: format!("Failed to save server settings: {error}"),
+                    });
+                    continue;
+                }
+                st.server_name = clean_name;
+                st.max_clients = max_clients;
+                st.publish_server_settings();
+                st.audit(
+                    user_id,
+                    &assigned_nick,
+                    "UPDATE_SERVER_SETTINGS",
+                    &max_clients.to_string(),
+                );
+                st.broadcast_notice(tr.t("notice.server_settings_updated"));
+            }
             ClientControlMsg::RotateAdminToken => {
                 let mut st = lock_state(&state);
                 if st.role(user_id) != ServerRole::Owner {
@@ -1349,12 +1539,7 @@ async fn handle_client(
                 if let Err(err) = std::fs::write(&st.admin_token_path, &new_token) {
                     eprintln!("Failed to save rotated admin token: {err}");
                 }
-                st.audit(
-                    user_id,
-                    &assigned_nick,
-                    "ROTATE_ADMIN_TOKEN",
-                    "server",
-                );
+                st.audit(user_id, &assigned_nick, "ROTATE_ADMIN_TOKEN", "server");
                 st.log(format!(
                     "[SECURITY] owner #{user_id} {assigned_nick} rotated the admin token"
                 ));
@@ -1479,12 +1664,7 @@ async fn handle_client(
                             st.log(format!(
                                 "[SECURITY] owner #{user_id} {assigned_nick} confirmed operation: {clean_operation}"
                             ));
-                            st.audit(
-                                user_id,
-                                &assigned_nick,
-                                "CONFIRM_ADMIN",
-                                &clean_operation,
-                            );
+                            st.audit(user_id, &assigned_nick, "CONFIRM_ADMIN", &clean_operation);
                             let _ = ctrl_tx.try_send(ServerControlMsg::AdminSessionConfirmed {
                                 expires_at_ms,
                                 operation: clean_operation,
@@ -1530,15 +1710,24 @@ async fn handle_client(
                     updated_admins.insert(target_key.clone(), role);
                 }
                 let result = (|| -> anyhow::Result<()> {
-                    write_atomic(&st.admins_path, &serde_json::to_vec_pretty(&updated_admins)?)
+                    write_atomic(
+                        &st.admins_path,
+                        &serde_json::to_vec_pretty(&updated_admins)?,
+                    )
                 })();
                 if let Err(error) = result {
                     eprintln!("Failed to save roles: {error}");
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.role_save") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.role_save"),
+                    });
                     continue;
                 }
                 st.admin_identities = updated_admins;
-                for target in st.clients.values_mut().filter(|c| c.identity_id == target_key) {
+                for target in st
+                    .clients
+                    .values_mut()
+                    .filter(|c| c.identity_id == target_key)
+                {
                     target.role = role;
                     target.is_admin = role >= ServerRole::Moderator;
                 }
@@ -1550,56 +1739,68 @@ async fn handle_client(
                     &format!("{target_nick}:#{target_user_id}:{role:?}"),
                 );
                 st.broadcast_state();
-                st.broadcast_notice(format!(
-                    "{}: {}",
-                    tr.t("notice.role_changed"),
-                    target_nick
-                ));
+                st.broadcast_notice(format!("{}: {}", tr.t("notice.role_changed"), target_nick));
             }
             ClientControlMsg::SaveGroup { mut group } => {
                 let mut st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::ManageGroups) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
                     continue;
                 }
                 group.name = sanitize_str(&group.name, 32).replace('\n', " ");
                 if group.name.is_empty() || group.permissions.len() > ALL_GROUP_PERMISSIONS.len() {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_invalid") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_invalid"),
+                    });
                     continue;
                 }
                 group.permissions.sort();
                 group.permissions.dedup();
                 if group.id.is_empty() {
                     if st.groups.groups.len() >= 64 {
-                        let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_limit") });
+                        let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                            message: tr.t("err.group_limit"),
+                        });
                         continue;
                     }
                     let bytes = match net::random_bytes::<16>() {
                         Ok(bytes) => bytes,
                         Err(error) => {
                             eprintln!("Failed to create group ID: {error}");
-                            let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_save") });
+                            let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                                message: tr.t("err.group_save"),
+                            });
                             continue;
                         }
                     };
                     group.id = net::hex_encode(&bytes);
                     if st.groups.groups.contains_key(&group.id) {
-                        let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_save") });
+                        let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                            message: tr.t("err.group_save"),
+                        });
                         continue;
                     }
                 } else if !st.groups.groups.contains_key(&group.id) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_invalid") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_invalid"),
+                    });
                     continue;
                 }
                 let mut updated = st.groups.clone();
                 updated.groups.insert(group.id.clone(), group.clone());
                 if !st.can_change_groups(user_id, &updated, Some(&group.id), None) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_delegate") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_delegate"),
+                    });
                     continue;
                 }
                 if let Err(error) = save_group_data(&st.groups_path, &updated) {
                     eprintln!("Failed to save groups: {error}");
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_save") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_save"),
+                    });
                     continue;
                 }
                 st.groups = updated;
@@ -1612,21 +1813,34 @@ async fn handle_client(
                 if !st.has_permission(user_id, GroupPermission::ManageGroups)
                     || group_id == GUEST_GROUP_ID
                     || !st.groups.groups.contains_key(&group_id)
-                    || st.groups.assignments.values().any(|ids| ids.contains(&group_id))
-                    || st.channels.values().any(|channel| channel.meta.allowed_groups.contains(&group_id))
+                    || st
+                        .groups
+                        .assignments
+                        .values()
+                        .any(|ids| ids.contains(&group_id))
+                    || st
+                        .channels
+                        .values()
+                        .any(|channel| channel.meta.allowed_groups.contains(&group_id))
                 {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_delete") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_delete"),
+                    });
                     continue;
                 }
                 let mut updated = st.groups.clone();
                 updated.groups.remove(&group_id);
                 if !st.can_change_groups(user_id, &updated, Some(&group_id), None) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_delegate") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_delegate"),
+                    });
                     continue;
                 }
                 if let Err(error) = save_group_data(&st.groups_path, &updated) {
                     eprintln!("Failed to save groups: {error}");
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_save") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_save"),
+                    });
                     continue;
                 }
                 st.groups = updated;
@@ -1634,10 +1848,15 @@ async fn handle_client(
                 st.audit(user_id, &assigned_nick, "DELETE_GROUP", &group_id);
                 st.broadcast_state();
             }
-            ClientControlMsg::SetUserGroups { target_user_id, mut group_ids } => {
+            ClientControlMsg::SetUserGroups {
+                target_user_id,
+                mut group_ids,
+            } => {
                 let mut st = lock_state(&state);
                 let Some(target) = st.clients.get(&target_user_id) else {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.user_not_found") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.user_not_found"),
+                    });
                     continue;
                 };
                 let identity = target.identity_id.clone();
@@ -1645,9 +1864,13 @@ async fn handle_client(
                 group_ids.dedup();
                 if !st.has_permission(user_id, GroupPermission::ManageGroups)
                     || group_ids.len() > 16
-                    || group_ids.iter().any(|id| id == GUEST_GROUP_ID || !st.groups.groups.contains_key(id))
+                    || group_ids
+                        .iter()
+                        .any(|id| id == GUEST_GROUP_ID || !st.groups.groups.contains_key(id))
                 {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_invalid") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_invalid"),
+                    });
                     continue;
                 }
                 let mut updated = st.groups.clone();
@@ -1657,12 +1880,16 @@ async fn handle_client(
                     updated.assignments.insert(identity.clone(), group_ids);
                 }
                 if !st.can_change_groups(user_id, &updated, None, Some(&identity)) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_delegate") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_delegate"),
+                    });
                     continue;
                 }
                 if let Err(error) = save_group_data(&st.groups_path, &updated) {
                     eprintln!("Failed to save groups: {error}");
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_save") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_save"),
+                    });
                     continue;
                 }
                 st.groups = updated;
@@ -1670,18 +1897,29 @@ async fn handle_client(
                 st.audit(user_id, &assigned_nick, "SET_USER_GROUPS", &identity);
                 st.broadcast_state();
             }
-            ClientControlMsg::SetChannelGroups { room_id, mut group_ids } => {
+            ClientControlMsg::SetChannelGroups {
+                room_id,
+                mut group_ids,
+            } => {
                 let mut st = lock_state(&state);
                 group_ids.sort();
                 group_ids.dedup();
                 if !st.has_permission(user_id, GroupPermission::ManageChannelPermissions)
                     || !st.channels.contains_key(&room_id)
-                    || group_ids.iter().any(|id| !st.groups.groups.contains_key(id))
+                    || group_ids
+                        .iter()
+                        .any(|id| !st.groups.groups.contains_key(id))
                 {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_invalid") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_invalid"),
+                    });
                     continue;
                 }
-                let mut channels: Vec<_> = st.channels.values().map(|channel| channel.meta.clone()).collect();
+                let mut channels: Vec<_> = st
+                    .channels
+                    .values()
+                    .map(|channel| channel.meta.clone())
+                    .collect();
                 if let Some(channel) = channels.iter_mut().find(|channel| channel.id == room_id) {
                     channel.allowed_groups = group_ids.clone();
                 }
@@ -1690,18 +1928,32 @@ async fn handle_client(
                 })();
                 if let Err(error) = result {
                     eprintln!("Failed to save channel groups: {error}");
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.group_save") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.group_save"),
+                    });
                     continue;
                 }
                 if let Some(channel) = st.channels.get_mut(&room_id) {
                     channel.meta.allowed_groups = group_ids;
                 }
                 st.enforce_channel_access();
-                st.audit(user_id, &assigned_nick, "SET_CHANNEL_GROUPS", &room_id.to_string());
+                st.audit(
+                    user_id,
+                    &assigned_nick,
+                    "SET_CHANNEL_GROUPS",
+                    &room_id.to_string(),
+                );
                 st.broadcast_state();
             }
-            ClientControlMsg::SwitchRoom { room_id, password, invite_code } => {
-                if invite_code.as_deref().is_some_and(|code| !code.trim().is_empty()) {
+            ClientControlMsg::SwitchRoom {
+                room_id,
+                password,
+                invite_code,
+            } => {
+                if invite_code
+                    .as_deref()
+                    .is_some_and(|code| !code.trim().is_empty())
+                {
                     let _ = ctrl_tx.try_send(ServerControlMsg::Error {
                         message: tr.t("err.channel_invites_removed"),
                     });
@@ -1756,8 +2008,12 @@ async fn handle_client(
                 }
 
                 let mut st = lock_state(&state);
-                if st.role(user_id) != caller_role || !st.channel_permission(user_id, room_id, "join") {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.channel_not_found") });
+                if st.role(user_id) != caller_role
+                    || !st.channel_permission(user_id, room_id, "join")
+                {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.channel_not_found"),
+                    });
                     continue;
                 }
                 let Some(ch) = st.channels.get(&room_id) else {
@@ -1795,13 +2051,19 @@ async fn handle_client(
                 };
 
                 if moved {
-                    st.log(format!("[->] #{user_id} {assigned_nick} => #{room_id} {ch_name}"));
+                    st.log(format!(
+                        "[->] #{user_id} {assigned_nick} => #{room_id} {ch_name}"
+                    ));
                     let _ = ctrl_tx.try_send(ServerControlMsg::JoinedRoom { room_id, history });
                     st.broadcast_state();
-                    st.broadcast_channel_move(room_id, user_id, tr.tf(
-                        "notice.moved_self",
-                        &[("nick", &assigned_nick), ("channel", &ch_name)],
-                    ));
+                    st.broadcast_channel_move(
+                        room_id,
+                        user_id,
+                        tr.tf(
+                            "notice.moved_self",
+                            &[("nick", &assigned_nick), ("channel", &ch_name)],
+                        ),
+                    );
                 }
             }
             ClientControlMsg::CreateChannel {
@@ -1842,24 +2104,26 @@ async fn handle_client(
                     .map(|p| p.trim().to_string())
                     .filter(|p| !p.is_empty());
                 let pw_hash = match pw_plain {
-                    Some(pw) => match tokio::task::spawn_blocking(move || {
-                        net::hash_channel_password(&pw)
-                    })
-                    .await
-                    {
-                        Ok(Ok(h)) => Some(h),
-                        _ => {
-                            let _ = ctrl_tx.try_send(ServerControlMsg::Error {
-                                message: tr.t("err.pw_hash_failed"),
-                            });
-                            continue;
+                    Some(pw) => {
+                        match tokio::task::spawn_blocking(move || net::hash_channel_password(&pw))
+                            .await
+                        {
+                            Ok(Ok(h)) => Some(h),
+                            _ => {
+                                let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                                    message: tr.t("err.pw_hash_failed"),
+                                });
+                                continue;
+                            }
                         }
-                    },
+                    }
                     None => None,
                 };
 
                 let mut st = lock_state(&state);
-                if !st.has_permission(user_id, GroupPermission::CreateChannel) || st.channels.len() >= MAX_CHANNELS {
+                if !st.has_permission(user_id, GroupPermission::CreateChannel)
+                    || st.channels.len() >= MAX_CHANNELS
+                {
                     continue;
                 }
                 if let Some(parent_id) = parent_id {
@@ -1870,7 +2134,13 @@ async fn handle_client(
                         continue;
                     }
                 }
-                let next_id = st.channels.keys().copied().max().unwrap_or(1).saturating_add(1);
+                let next_id = st
+                    .channels
+                    .keys()
+                    .copied()
+                    .max()
+                    .unwrap_or(1)
+                    .saturating_add(1);
                 st.channels.insert(
                     next_id,
                     ChannelRecord {
@@ -1919,12 +2189,18 @@ async fn handle_client(
                 if clean_name.is_empty() {
                     continue;
                 }
-                let pw_plain = password.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+                let pw_plain = password
+                    .map(|p| p.trim().to_string())
+                    .filter(|p| !p.is_empty());
                 let pw_hash = match pw_plain {
-                    Some(pw) => match tokio::task::spawn_blocking(move || net::hash_channel_password(&pw)).await {
-                        Ok(Ok(h)) => Some(h),
-                        _ => continue,
-                    },
+                    Some(pw) => {
+                        match tokio::task::spawn_blocking(move || net::hash_channel_password(&pw))
+                            .await
+                        {
+                            Ok(Ok(h)) => Some(h),
+                            _ => continue,
+                        }
+                    }
                     None => None,
                 };
                 let mut st = lock_state(&state);
@@ -1956,7 +2232,10 @@ async fn handle_client(
                 st.broadcast_state();
                 st.broadcast_notice(format!("Channel updated: {clean_name}"));
             }
-            ClientControlMsg::UpdateChannelPermissions { room_id, permissions } => {
+            ClientControlMsg::UpdateChannelPermissions {
+                room_id,
+                permissions,
+            } => {
                 let mut st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::ManageChannelPermissions)
                     || !st.channel_permission(user_id, room_id, "manage")
@@ -2001,7 +2280,11 @@ async fn handle_client(
                     continue;
                 }
                 let removed_name = ch.meta.name.clone();
-                for child in st.channels.values_mut().filter(|c| c.meta.parent_id == Some(room_id)) {
+                for child in st
+                    .channels
+                    .values_mut()
+                    .filter(|c| c.meta.parent_id == Some(room_id))
+                {
                     child.meta.parent_id = None;
                 }
 
@@ -2153,7 +2436,9 @@ async fn handle_client(
             ClientControlMsg::UnbanIdentity { identity_id } => {
                 let mut st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::Unban) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
                     continue;
                 }
                 st.bans.identities.remove(&identity_id);
@@ -2165,14 +2450,23 @@ async fn handle_client(
                 ));
                 st.broadcast_notice(format!("Unbanned identity {identity_id}"));
             }
-            ClientControlMsg::WarnUser { target_user_id, reason } => {
+            ClientControlMsg::WarnUser {
+                target_user_id,
+                reason,
+            } => {
                 let mut st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::Warn) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
                     continue;
                 }
                 let warning_target = st.clients.get(&target_user_id).map(|target| {
-                    (target.identity_id.clone(), target.nick.clone(), target.ctrl_tx.clone())
+                    (
+                        target.identity_id.clone(),
+                        target.nick.clone(),
+                        target.ctrl_tx.clone(),
+                    )
                 });
                 let Some((target_key, target_nick, target_tx)) = warning_target else {
                     continue;
@@ -2186,14 +2480,18 @@ async fn handle_client(
                 st.log(format!(
                     "[WARN] #{target_user_id} {target_nick} by #{user_id} {assigned_nick}: {clean_reason}"
                 ));
-                st.broadcast_notice(format!(
-                    "Warning for {target_nick}: {clean_reason}"
-                ));
+                st.broadcast_notice(format!("Warning for {target_nick}: {clean_reason}"));
             }
-            ClientControlMsg::TimeoutUser { target_user_id, duration_secs, reason } => {
+            ClientControlMsg::TimeoutUser {
+                target_user_id,
+                duration_secs,
+                reason,
+            } => {
                 let mut st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::Timeout) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
                     continue;
                 }
                 if target_user_id == user_id {
@@ -2220,18 +2518,22 @@ async fn handle_client(
                 st.log(format!(
                     "[TIMEOUT] #{target_user_id} {target_nick} for {duration_secs}s by #{user_id} {assigned_nick}: {clean_reason}"
                 ));
-                st.broadcast_notice(format!(
-                    "{target_nick} timed out for {duration_secs}s"
-                ));
+                st.broadcast_notice(format!("{target_nick} timed out for {duration_secs}s"));
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(150)).await;
                     target_conn.close(4u32.into(), b"timeout");
                 });
             }
-            ClientControlMsg::SetUserMuted { target_user_id, muted, reason } => {
+            ClientControlMsg::SetUserMuted {
+                target_user_id,
+                muted,
+                reason,
+            } => {
                 let mut st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::Mute) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
                     continue;
                 }
                 if let Some(target) = st.clients.get_mut(&target_user_id) {
@@ -2244,10 +2546,16 @@ async fn handle_client(
                     st.broadcast_state();
                 }
             }
-            ClientControlMsg::SetUserDeafened { target_user_id, deafened, reason } => {
+            ClientControlMsg::SetUserDeafened {
+                target_user_id,
+                deafened,
+                reason,
+            } => {
                 let mut st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::Deafen) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
                     continue;
                 }
                 if let Some(target) = st.clients.get_mut(&target_user_id) {
@@ -2271,11 +2579,17 @@ async fn handle_client(
                     });
                     continue;
                 }
-                let target_can_access = st.clients.get(&target_user_id)
+                let target_can_access = st
+                    .clients
+                    .get(&target_user_id)
                     .is_some_and(|target| st.can_access_channel(target, room_id));
-                if !target_can_access || (room_id != DEFAULT_ROOM_ID
-                    && !st.channel_permission(target_user_id, room_id, "join")) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.move_target_denied") });
+                if !target_can_access
+                    || (room_id != DEFAULT_ROOM_ID
+                        && !st.channel_permission(target_user_id, room_id, "join"))
+                {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.move_target_denied"),
+                    });
                     continue;
                 }
                 let Some(ch) = st.channels.get(&room_id) else {
@@ -2315,14 +2629,18 @@ async fn handle_client(
                         ],
                     ));
                     st.broadcast_state();
-                    st.broadcast_channel_move(room_id, target_user_id, tr.tf(
-                        "notice.moved_by_admin",
-                        &[
-                            ("nick", &assigned_nick),
-                            ("target_nick", &target_nick),
-                            ("channel", &ch_name),
-                        ],
-                    ));
+                    st.broadcast_channel_move(
+                        room_id,
+                        target_user_id,
+                        tr.tf(
+                            "notice.moved_by_admin",
+                            &[
+                                ("nick", &assigned_nick),
+                                ("target_nick", &target_nick),
+                                ("channel", &ch_name),
+                            ],
+                        ),
+                    );
                 }
             }
             // Removed features. Still accepted and ignored so older clients are not disconnected.
@@ -2355,7 +2673,9 @@ async fn handle_client(
                 let clean_msg = sanitize_str(&message, 120);
                 let st = lock_state(&state);
                 if !st.has_permission(user_id, GroupPermission::Poke) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.permission_denied"),
+                    });
                     continue;
                 }
                 if let Some(target) = st.clients.get(&target_user_id) {
@@ -2411,8 +2731,11 @@ async fn handle_client(
                     break;
                 };
                 if !st.has_permission(user_id, GroupPermission::Chat)
-                    || (valid_image.is_some() && !st.has_permission(user_id, GroupPermission::SendImages))
-                    || (scope == ChatScope::Channel && !st.channel_permission(user_id, sender_room, "chat")) {
+                    || (valid_image.is_some()
+                        && !st.has_permission(user_id, GroupPermission::SendImages))
+                    || (scope == ChatScope::Channel
+                        && !st.channel_permission(user_id, sender_room, "chat"))
+                {
                     let _ = ctrl_tx.try_send(ServerControlMsg::Error {
                         message: tr.t("err.permission_denied"),
                     });
@@ -2524,6 +2847,7 @@ impl ServerHandle {
             server_info: server_meta.info,
             max_clients: server_meta.max_clients,
             server_password: server_meta.password.trim().to_string(),
+            server_info_path,
             admin_token: admin_token.clone(),
             admin_token_path: token_path,
             admin_identities,
@@ -2754,10 +3078,7 @@ impl ServerHandle {
     pub fn unban_ip(&self, ip_str: &str) -> Result<(), String> {
         let mut st = lock_state(&self.state);
         let tr = Arc::clone(&st.tr);
-        let ip: IpAddr = ip_str
-            .trim()
-            .parse()
-            .map_err(|_| tr.t("err.invalid_ip"))?;
+        let ip: IpAddr = ip_str.trim().parse().map_err(|_| tr.t("err.invalid_ip"))?;
         if st.bans.ips.remove(&ip) {
             st.save_bans();
             st.log(tr.tf("log.unban_ip", &[("ip", &ip.to_string())]));

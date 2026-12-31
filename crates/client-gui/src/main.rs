@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod updater;
 #[cfg(test)]
 mod session_tests;
+mod updater;
 const DEFAULT_RELAY_ADDR: &str = "relay.squadtalk.eu:8799";
 
 fn resolve_relay_addr(input: &str) -> Result<std::net::SocketAddr, String> {
@@ -17,21 +17,24 @@ fn resolve_relay_addr(input: &str) -> Result<std::net::SocketAddr, String> {
         .next()
         .ok_or_else(|| format!("Relay address \"{addr}\" did not resolve to an IP"))
 }
-use std::path::PathBuf;
 use std::net::ToSocketAddrs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use client_core::{
     list_audio_devices, run_voice_session, AudioSettings, ClientCommand, ClientConfig, ClientEvent,
     LinkStats, ProcessMonitor, SfxKind,
 };
-use protocol::{ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerGroup, ServerRole, ServerStats, UserInfo};
+use protocol::{
+    ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerGroup, ServerRole, ServerStats,
+    UserInfo,
+};
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri::Emitter;
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use tokio::sync::{mpsc, watch};
 
 const MAX_LOCAL_CHAT: usize = 100;
@@ -262,12 +265,21 @@ impl Drop for UpdateGuard<'_> {
 }
 
 fn begin_update(state: &AppState) -> Result<UpdateGuard<'_>, String> {
-    let mut lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lifecycle = state
+        .session_lifecycle
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if lifecycle.updating {
-        return Err(ns("connection.updateAlreadyRunning", "An update is already in progress."));
+        return Err(ns(
+            "connection.updateAlreadyRunning",
+            "An update is already in progress.",
+        ));
     }
     if lifecycle.p2p_starting {
-        return Err(ns("connection.p2pStarting", "Wait for the P2P connection to finish starting."));
+        return Err(ns(
+            "connection.p2pStarting",
+            "Wait for the P2P connection to finish starting.",
+        ));
     }
     lifecycle.updating = true;
     Ok(UpdateGuard(&state.session_lifecycle))
@@ -277,22 +289,36 @@ struct P2pStartGuard<'a>(&'a Mutex<SessionLifecycle>);
 
 impl Drop for P2pStartGuard<'_> {
     fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).p2p_starting = false;
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .p2p_starting = false;
     }
 }
 
 fn begin_p2p_start(lifecycle: &Mutex<SessionLifecycle>) -> Result<P2pStartGuard<'_>, String> {
     let mut state = lifecycle.lock().unwrap_or_else(|e| e.into_inner());
     if state.updating {
-        return Err(ns("connection.updateInProgress", "Cannot connect while an update is in progress."));
+        return Err(ns(
+            "connection.updateInProgress",
+            "Cannot connect while an update is in progress.",
+        ));
     }
     state.completions.retain(|completion| !*completion.borrow());
-    state.p2p_completions.retain(|completion| !*completion.borrow());
+    state
+        .p2p_completions
+        .retain(|completion| !*completion.borrow());
     if !state.completions.is_empty() {
-        return Err(ns("connection.disconnectServerFirst", "Disconnect from the dedicated server or wait for it to close."));
+        return Err(ns(
+            "connection.disconnectServerFirst",
+            "Disconnect from the dedicated server or wait for it to close.",
+        ));
     }
     if state.p2p_starting || !state.p2p_completions.is_empty() {
-        return Err(ns("connection.disconnectP2pFirst", "Disconnect from the P2P session or wait for it to close."));
+        return Err(ns(
+            "connection.disconnectP2pFirst",
+            "Disconnect from the P2P session or wait for it to close.",
+        ));
     }
     state.p2p_starting = true;
     Ok(P2pStartGuard(lifecycle))
@@ -300,11 +326,19 @@ fn begin_p2p_start(lifecycle: &Mutex<SessionLifecycle>) -> Result<P2pStartGuard<
 
 fn ensure_server_connect_allowed(lifecycle: &mut SessionLifecycle) -> Result<(), String> {
     if lifecycle.updating {
-        return Err(ns("connection.updateInProgress", "Cannot connect while an update is in progress."));
+        return Err(ns(
+            "connection.updateInProgress",
+            "Cannot connect while an update is in progress.",
+        ));
     }
-    lifecycle.p2p_completions.retain(|completion| !*completion.borrow());
+    lifecycle
+        .p2p_completions
+        .retain(|completion| !*completion.borrow());
     if lifecycle.p2p_starting || !lifecycle.p2p_completions.is_empty() {
-        return Err(ns("connection.disconnectP2pFirst", "Disconnect from the P2P session or wait for it to close."));
+        return Err(ns(
+            "connection.disconnectP2pFirst",
+            "Disconnect from the P2P session or wait for it to close.",
+        ));
     }
     Ok(())
 }
@@ -324,14 +358,22 @@ async fn disconnect_for_update(
         for completion in &mut completions {
             while !*completion.borrow_and_update() {
                 completion.changed().await.map_err(|_| {
-                    ns("connection.disconnectUnconfirmed", "Could not confirm that the voice session disconnected.")
+                    ns(
+                        "connection.disconnectUnconfirmed",
+                        "Could not confirm that the voice session disconnected.",
+                    )
                 })?;
             }
         }
         Ok(())
     })
     .await
-    .map_err(|_| ns("connection.disconnectTimedOut", "Timed out waiting for the voice session to disconnect."))?
+    .map_err(|_| {
+        ns(
+            "connection.disconnectTimedOut",
+            "Timed out waiting for the voice session to disconnect.",
+        )
+    })?
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -632,7 +674,10 @@ fn connect(
     if server_trimmed.is_empty() {
         return Err("Enter server address (e.g. 127.0.0.1:9987).".into());
     }
-    let mut lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lifecycle = state
+        .session_lifecycle
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     ensure_server_connect_allowed(&mut lifecycle)?;
 
     let identity_path = app
@@ -655,7 +700,9 @@ fn connect(
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel();
     let (completion_tx, completion_rx) = watch::channel(false);
-    lifecycle.completions.retain(|completion| !*completion.borrow());
+    lifecycle
+        .completions
+        .retain(|completion| !*completion.borrow());
     lifecycle.completions.push(completion_rx);
 
     {
@@ -729,8 +776,7 @@ fn connect(
                     let visual = {
                         let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                         if s.session_id == session_id {
-                            let am_admin =
-                                users.iter().any(|u| u.user_id == user_id && u.is_admin);
+                            let am_admin = users.iter().any(|u| u.user_id == user_id && u.is_admin);
                             s.connected = true;
                             s.link_stats = None;
                             s.server_stats = None;
@@ -764,7 +810,11 @@ fn connect(
                         update_tray_visual(&app_for_ev, &tray_ref, v);
                     }
                 }
-                ClientEvent::Poked { from_user_id, from_nick, message } => {
+                ClientEvent::Poked {
+                    from_user_id,
+                    from_nick,
+                    message,
+                } => {
                     let s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                     if s.session_id == session_id {
                         let _ = app_for_ev.emit(
@@ -778,7 +828,13 @@ fn connect(
                     }
                     drop(s);
                 }
-                ClientEvent::StateUpdated { channels, users, groups } => {
+                ClientEvent::StateUpdated {
+                    channels,
+                    users,
+                    groups,
+                    server_name,
+                    max_clients,
+                } => {
                     let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                     if s.session_id == session_id {
                         let my_id = s.user_id;
@@ -786,6 +842,12 @@ fn connect(
                         s.channels = channels;
                         s.users = users;
                         s.groups = groups;
+                        if let Some(server_name) = server_name {
+                            s.server_name = server_name;
+                        }
+                        if let Some(max_clients) = max_clients {
+                            s.max_clients = max_clients;
+                        }
                     }
                 }
                 ClientEvent::JoinedRoom { room_id, history } => {
@@ -821,7 +883,9 @@ fn connect(
                             ChatScope::Server => &mut m.server_messages,
                             ChatScope::Channel => &mut m.channel_messages,
                         };
-                        if let Some(existing) = list.iter_mut().find(|message| message.id == chat.id) {
+                        if let Some(existing) =
+                            list.iter_mut().find(|message| message.id == chat.id)
+                        {
                             *existing = chat;
                         } else {
                             list.push(chat);
@@ -854,7 +918,10 @@ fn connect(
                         s.packet_loss_pct = packet_loss_pct;
                     }
                 }
-                ClientEvent::Stats { link, server_supported } => {
+                ClientEvent::Stats {
+                    link,
+                    server_supported,
+                } => {
                     let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                     if s.session_id == session_id {
                         s.link_stats = Some(link);
@@ -945,7 +1012,12 @@ fn connect(
                         push_log(&mut s, &seq_ref, "err", message);
                     }
                 }
-                ClientEvent::AudioStateChanged { muted, deafened } => { let _ = app_for_ev.emit("squad:audio-state", serde_json::json!({ "muted": muted, "deafened": deafened })); }
+                ClientEvent::AudioStateChanged { muted, deafened } => {
+                    let _ = app_for_ev.emit(
+                        "squad:audio-state",
+                        serde_json::json!({ "muted": muted, "deafened": deafened }),
+                    );
+                }
                 ClientEvent::Disconnected { reason, lost } => {
                     {
                         let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
@@ -999,13 +1071,19 @@ fn connect(
                 if let Err(err) = res {
                     let msg = err.to_string();
                     let _ = err_tx.send(ClientEvent::Error(msg.clone()));
-                    let _ = err_tx.send(ClientEvent::Disconnected { reason: msg, lost: false });
+                    let _ = err_tx.send(ClientEvent::Disconnected {
+                        reason: msg,
+                        lost: false,
+                    });
                 }
             }
             Err(err) => {
                 let msg = format!("Audio startup error: {err}");
                 let _ = err_tx.send(ClientEvent::Error(msg.clone()));
-                let _ = err_tx.send(ClientEvent::Disconnected { reason: msg, lost: false });
+                let _ = err_tx.send(ClientEvent::Disconnected {
+                    reason: msg,
+                    lost: false,
+                });
             }
         }
         let _ = completion_tx.send(true);
@@ -1027,7 +1105,9 @@ fn spawn_local_mic_loopback(stop: Arc<std::sync::atomic::AtomicBool>) {
         use std::sync::atomic::Ordering;
 
         let host = cpal::default_host();
-        let (Some(in_dev), Some(out_dev)) = (host.default_input_device(), host.default_output_device()) else {
+        let (Some(in_dev), Some(out_dev)) =
+            (host.default_input_device(), host.default_output_device())
+        else {
             eprintln!("[MIC-TEST] Brak domyslnego mikrofonu lub glosnikow");
             return;
         };
@@ -1071,8 +1151,13 @@ fn spawn_local_mic_loopback(stop: Arc<std::sync::atomic::AtomicBool>) {
                 &in_cfg.into(),
                 move |data: &[f32], _| {
                     if let Ok(mut buf) = q_in.lock() {
-                        if buf.len() > 24000 { let n = buf.len() - 4800; buf.drain(..n); }
-                        for frame in data.chunks(in_ch.max(1)) { buf.push_back(frame[0]); }
+                        if buf.len() > 24000 {
+                            let n = buf.len() - 4800;
+                            buf.drain(..n);
+                        }
+                        for frame in data.chunks(in_ch.max(1)) {
+                            buf.push_back(frame[0]);
+                        }
                     }
                 },
                 |err| eprintln!("[MIC-TEST] in err: {err}"),
@@ -1082,8 +1167,13 @@ fn spawn_local_mic_loopback(stop: Arc<std::sync::atomic::AtomicBool>) {
                 &in_cfg.into(),
                 move |data: &[i16], _| {
                     if let Ok(mut buf) = q_in.lock() {
-                        if buf.len() > 24000 { let n = buf.len() - 4800; buf.drain(..n); }
-                        for frame in data.chunks(in_ch.max(1)) { buf.push_back(frame[0] as f32 / 32768.0); }
+                        if buf.len() > 24000 {
+                            let n = buf.len() - 4800;
+                            buf.drain(..n);
+                        }
+                        for frame in data.chunks(in_ch.max(1)) {
+                            buf.push_back(frame[0] as f32 / 32768.0);
+                        }
                     }
                 },
                 |err| eprintln!("[MIC-TEST] in err: {err}"),
@@ -1103,7 +1193,9 @@ fn spawn_local_mic_loopback(stop: Arc<std::sync::atomic::AtomicBool>) {
                     if let Ok(mut buf) = q_out.lock() {
                         for frame in data.chunks_mut(out_ch.max(1)) {
                             let s = buf.pop_front().unwrap_or(0.0);
-                            for ch in frame.iter_mut() { *ch = s; }
+                            for ch in frame.iter_mut() {
+                                *ch = s;
+                            }
                         }
                     }
                 },
@@ -1115,8 +1207,11 @@ fn spawn_local_mic_loopback(stop: Arc<std::sync::atomic::AtomicBool>) {
                 move |data: &mut [i16], _| {
                     if let Ok(mut buf) = q_out.lock() {
                         for frame in data.chunks_mut(out_ch.max(1)) {
-                            let s = (buf.pop_front().unwrap_or(0.0).clamp(-1.0, 1.0) * 32767.0) as i16;
-                            for ch in frame.iter_mut() { *ch = s; }
+                            let s =
+                                (buf.pop_front().unwrap_or(0.0).clamp(-1.0, 1.0) * 32767.0) as i16;
+                            for ch in frame.iter_mut() {
+                                *ch = s;
+                            }
                         }
                     }
                 },
@@ -1190,14 +1285,12 @@ fn claim_admin(token: String, state: State<'_, AppState>) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn confirm_admin(token: String, operation: String, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(
-        &state,
-        ClientCommand::ConfirmAdmin {
-            token,
-            operation,
-        },
-    )
+fn confirm_admin(
+    token: String,
+    operation: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::ConfirmAdmin { token, operation })
 }
 
 #[tauri::command]
@@ -1232,13 +1325,30 @@ fn delete_group(group_id: String, state: State<'_, AppState>) -> Result<(), Stri
 }
 
 #[tauri::command]
-fn set_user_groups(target_user_id: u32, group_ids: Vec<String>, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::SetUserGroups { target_user_id, group_ids })
+fn set_user_groups(
+    target_user_id: u32,
+    group_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::SetUserGroups {
+            target_user_id,
+            group_ids,
+        },
+    )
 }
 
 #[tauri::command]
-fn set_channel_groups(room_id: u16, group_ids: Vec<String>, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::SetChannelGroups { room_id, group_ids })
+fn set_channel_groups(
+    room_id: u16,
+    group_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::SetChannelGroups { room_id, group_ids },
+    )
 }
 
 #[tauri::command]
@@ -1311,7 +1421,14 @@ fn switch_room(
     password: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::SwitchRoom { room_id, password, invite_code: None })
+    send_cmd(
+        &state,
+        ClientCommand::SwitchRoom {
+            room_id,
+            password,
+            invite_code: None,
+        },
+    )
 }
 
 #[tauri::command]
@@ -1409,6 +1526,18 @@ fn update_channel(
 }
 
 #[tauri::command]
+fn update_server_settings(
+    name: String,
+    max_clients: u32,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::UpdateServerSettings { name, max_clients },
+    )
+}
+
+#[tauri::command]
 fn kick_user(
     target_user_id: u32,
     reason: Option<String>,
@@ -1444,8 +1573,18 @@ fn unban_identity(identity_id: String, state: State<'_, AppState>) -> Result<(),
 }
 
 #[tauri::command]
-fn warn_user(target_user_id: u32, reason: String, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::WarnUser { target_user_id, reason })
+fn warn_user(
+    target_user_id: u32,
+    reason: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::WarnUser {
+            target_user_id,
+            reason,
+        },
+    )
 }
 
 #[tauri::command]
@@ -1500,11 +1639,7 @@ fn set_user_deafened(
 }
 
 #[tauri::command]
-fn move_user(
-    target_user_id: u32,
-    room_id: u16,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
+fn move_user(target_user_id: u32, room_id: u16, state: State<'_, AppState>) -> Result<(), String> {
     send_cmd(
         &state,
         ClientCommand::MoveUser {
@@ -1515,18 +1650,37 @@ fn move_user(
 }
 
 #[tauri::command]
-fn play_soundboard(path: String, gain: Option<f32>, monitor: Option<bool>, state: State<AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::PlaySoundboard { path, gain: gain.unwrap_or(0.8), monitor: monitor.unwrap_or(true) })
+fn play_soundboard(
+    path: String,
+    gain: Option<f32>,
+    monitor: Option<bool>,
+    state: State<AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::PlaySoundboard {
+            path,
+            gain: gain.unwrap_or(0.8),
+            monitor: monitor.unwrap_or(true),
+        },
+    )
 }
 #[tauri::command]
-fn create_p2p_invite(host_addr: Option<String>, room_name: String, has_password: bool) -> Result<String, String> {
+fn create_p2p_invite(
+    host_addr: Option<String>,
+    room_name: String,
+    has_password: bool,
+) -> Result<String, String> {
     let provided = host_addr.unwrap_or_default();
     let addr = provided.trim();
     let resolved_addr = if addr.is_empty() {
         let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
         let port = sock.local_addr().map_err(|e| e.to_string())?.port();
         let local_ip = std::net::UdpSocket::bind("0.0.0.0:0")
-            .and_then(|s| { s.connect("8.8.8.8:80")?; s.local_addr() })
+            .and_then(|s| {
+                s.connect("8.8.8.8:80")?;
+                s.local_addr()
+            })
             .map(|a| a.ip())
             .unwrap_or_else(|_| std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
         format!("{local_ip}:{port}")
@@ -1548,8 +1702,7 @@ fn create_p2p_invite(host_addr: Option<String>, room_name: String, has_password:
 
 #[tauri::command]
 fn decode_p2p_invite(code: String) -> Result<protocol::p2p::P2pInvite, String> {
-    client_core::p2p::decode_invite_code(&code)
-        .ok_or_else(|| "Invalid P2P Invite Code".to_string())
+    client_core::p2p::decode_invite_code(&code).ok_or_else(|| "Invalid P2P Invite Code".to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -1576,7 +1729,9 @@ fn gen_p2p_room_code() -> String {
     let v = h.finish();
     let mut code = String::with_capacity(9);
     for i in 0..8 {
-        if i == 4 { code.push('-'); }
+        if i == 4 {
+            code.push('-');
+        }
         let idx = ((v >> (i * 5)) as usize) % chars.len();
         code.push(chars[idx]);
     }
@@ -1592,22 +1747,43 @@ async fn p2p_start_host(
     nick: Option<String>,
 ) -> Result<String, String> {
     let _start_guard = begin_p2p_start(&state.session_lifecycle)?;
-    let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let addr_s = if relay_addr.trim().is_empty() {
+        DEFAULT_RELAY_ADDR
+    } else {
+        relay_addr.trim()
+    };
     let relay_sa = resolve_relay_addr(addr_s)?;
     let code = gen_p2p_room_code();
-    let rname = if room_name.trim().is_empty() { "SquadTalk P2P".to_string() } else { room_name.trim().to_string() };
+    let rname = if room_name.trim().is_empty() {
+        "SquadTalk P2P".to_string()
+    } else {
+        room_name.trim().to_string()
+    };
 
     let session = client_core::p2p::P2pSession::bind(relay_sa, code.clone())
         .await
         .map_err(|e| e.to_string())?;
-    let handle = client_core::p2p::spawn_p2p_session(session, true, rname, has_password, nick.unwrap_or_default());
-    state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner()).p2p_completions.push(handle.completion());
+    let handle = client_core::p2p::spawn_p2p_session(
+        session,
+        true,
+        rname,
+        has_password,
+        nick.unwrap_or_default(),
+    );
+    state
+        .session_lifecycle
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .p2p_completions
+        .push(handle.completion());
     if let Ok(la) = state.last_audio.lock() {
         handle.update_audio(la.clone());
     }
 
     let mut g = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(old) = g.take() { old.stop(); }
+    if let Some(old) = g.take() {
+        old.stop();
+    }
     *g = Some(handle);
     Ok(code)
 }
@@ -1620,7 +1796,11 @@ async fn p2p_join_room(
     nick: Option<String>,
 ) -> Result<String, String> {
     let _start_guard = begin_p2p_start(&state.session_lifecycle)?;
-    let addr_s = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let addr_s = if relay_addr.trim().is_empty() {
+        DEFAULT_RELAY_ADDR
+    } else {
+        relay_addr.trim()
+    };
     let relay_sa = resolve_relay_addr(addr_s)?;
     let code = protocol::relay::normalize_code(&room_code);
     if code.is_empty() {
@@ -1630,14 +1810,27 @@ async fn p2p_join_room(
     let session = client_core::p2p::P2pSession::bind(relay_sa, code.clone())
         .await
         .map_err(|e| e.to_string())?;
-    let handle = client_core::p2p::spawn_p2p_session(session, false, String::new(), false, nick.unwrap_or_default());
-    state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner()).p2p_completions.push(handle.completion());
+    let handle = client_core::p2p::spawn_p2p_session(
+        session,
+        false,
+        String::new(),
+        false,
+        nick.unwrap_or_default(),
+    );
+    state
+        .session_lifecycle
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .p2p_completions
+        .push(handle.completion());
     if let Ok(la) = state.last_audio.lock() {
         handle.update_audio(la.clone());
     }
 
     let mut g = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(old) = g.take() { old.stop(); }
+    if let Some(old) = g.take() {
+        old.stop();
+    }
     *g = Some(handle);
     Ok(code)
 }
@@ -1677,20 +1870,36 @@ fn p2p_status(state: tauri::State<'_, AppState>) -> P2pStatusDto {
 
 #[tauri::command]
 fn p2p_leave(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    let lifecycle = state.session_lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+    let lifecycle = state
+        .session_lifecycle
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if lifecycle.p2p_starting {
-        return Err(ns("connection.p2pStarting", "Wait for the P2P connection to finish starting."));
+        return Err(ns(
+            "connection.p2pStarting",
+            "Wait for the P2P connection to finish starting.",
+        ));
     }
     let mut g = state.p2p_session.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(old) = g.take() { old.stop(); }
+    if let Some(old) = g.take() {
+        old.stop();
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn relay_register_room(relay_addr: String, room_name: String, has_password: bool) -> Result<String, String> {
+fn relay_register_room(
+    relay_addr: String,
+    room_name: String,
+    has_password: bool,
+) -> Result<String, String> {
     use protocol::relay::{decode_relay_msg, encode_relay_msg, RelayMsg};
 
-    let addr = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let addr = if relay_addr.trim().is_empty() {
+        DEFAULT_RELAY_ADDR
+    } else {
+        relay_addr.trim()
+    };
     let relay_sa = resolve_relay_addr(addr)?;
     let chars: Vec<char> = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".chars().collect();
     let seed = std::collections::hash_map::RandomState::new();
@@ -1705,17 +1914,25 @@ fn relay_register_room(relay_addr: String, room_name: String, has_password: bool
     let v = h.finish();
     let mut code = String::with_capacity(9);
     for i in 0..8 {
-        if i == 4 { code.push('-'); }
+        if i == 4 {
+            code.push('-');
+        }
         let idx = ((v >> (i * 5)) as usize) % chars.len();
         code.push(chars[idx]);
     }
 
     let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    sock.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
-    sock.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok();
+    sock.set_write_timeout(Some(std::time::Duration::from_secs(3)))
+        .ok();
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(3)))
+        .ok();
     let pkt = encode_relay_msg(&RelayMsg::Register {
         room_code: code.clone(),
-        room_name: if room_name.trim().is_empty() { "SquadTalk P2P".into() } else { room_name.trim().into() },
+        room_name: if room_name.trim().is_empty() {
+            "SquadTalk P2P".into()
+        } else {
+            room_name.trim().into()
+        },
         has_password,
     });
     sock.send_to(&pkt, relay_sa).map_err(|e| e.to_string())?;
@@ -1735,23 +1952,39 @@ fn relay_register_room(relay_addr: String, room_name: String, has_password: bool
 fn relay_join_room(relay_addr: String, room_code: String) -> Result<String, String> {
     use protocol::relay::{decode_relay_msg, encode_relay_msg, normalize_code, RelayMsg};
 
-    let addr = if relay_addr.trim().is_empty() { DEFAULT_RELAY_ADDR } else { relay_addr.trim() };
+    let addr = if relay_addr.trim().is_empty() {
+        DEFAULT_RELAY_ADDR
+    } else {
+        relay_addr.trim()
+    };
     let relay_sa = resolve_relay_addr(addr)?;
     let code = normalize_code(&room_code);
-    if code.is_empty() { return Err("Invalid or missing room code (expected XXXX-XXXX)".into()); }
+    if code.is_empty() {
+        return Err("Invalid or missing room code (expected XXXX-XXXX)".into());
+    }
 
     let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    sock.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
-    sock.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok();
-    sock.send_to(&encode_relay_msg(&RelayMsg::Join { room_code: code.clone() }), relay_sa)
-        .map_err(|e| e.to_string())?;
+    sock.set_write_timeout(Some(std::time::Duration::from_secs(3)))
+        .ok();
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(3)))
+        .ok();
+    sock.send_to(
+        &encode_relay_msg(&RelayMsg::Join {
+            room_code: code.clone(),
+        }),
+        relay_sa,
+    )
+    .map_err(|e| e.to_string())?;
 
     let mut buf = [0u8; 4096];
     match sock.recv_from(&mut buf) {
         Ok((n, _)) => match decode_relay_msg(&buf[..n]) {
-            Some(RelayMsg::PeerCandidate { peer_addr, room_name, has_password, .. }) => {
-                Ok(format!("{room_name}|{peer_addr}|{has_password}"))
-            }
+            Some(RelayMsg::PeerCandidate {
+                peer_addr,
+                room_name,
+                has_password,
+                ..
+            }) => Ok(format!("{room_name}|{peer_addr}|{has_password}")),
             Some(RelayMsg::Error(e)) => Err(e),
             _ => Err("Unexpected response from relay server".into()),
         },
@@ -1816,7 +2049,11 @@ fn pick_wav_file() -> Result<Option<String>, String> {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }
         let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if path.is_empty() { Ok(None) } else { Ok(Some(path)) }
+        if path.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(path))
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -1939,7 +2176,11 @@ fn list_external_locales() -> Vec<ExternalLocale> {
         if !valid_code {
             continue;
         }
-        if entry.metadata().map(|m| m.len() > MAX_LOCALE_BYTES).unwrap_or(true) {
+        if entry
+            .metadata()
+            .map(|m| m.len() > MAX_LOCALE_BYTES)
+            .unwrap_or(true)
+        {
             continue;
         }
         if let Ok(content) = std::fs::read_to_string(&path) {
@@ -1950,26 +2191,26 @@ fn list_external_locales() -> Vec<ExternalLocale> {
 }
 
 fn main() {
-#[tauri::command]
-fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::Manager;
-    if let Some(win) = app.get_webview_window("settings") {
-        let _ = win.show();
-        let _ = win.set_focus();
-        return Ok(());
+    #[tauri::command]
+    fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
+        use tauri::Manager;
+        if let Some(win) = app.get_webview_window("settings") {
+            let _ = win.show();
+            let _ = win.set_focus();
+            return Ok(());
+        }
+        tauri::WebviewWindowBuilder::new(
+            &app,
+            "settings",
+            tauri::WebviewUrl::App("settings.html".into()),
+        )
+        .title(ns("window.settingsTitle", "SquadTalk — Settings"))
+        .inner_size(680.0, 560.0)
+        .resizable(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
-    tauri::WebviewWindowBuilder::new(
-        &app,
-        "settings",
-        tauri::WebviewUrl::App("settings.html".into()),
-    )
-    .title(ns("window.settingsTitle", "SquadTalk — Settings"))
-    .inner_size(680.0, 560.0)
-    .resizable(true)
-    .build()
-    .map_err(|e| e.to_string())?;
-    Ok(())
-}
 
     tauri::Builder::default()
         .manage(AppState {
@@ -1986,10 +2227,34 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             tray_visual: Arc::new(Mutex::new(TrayVisual::Offline)),
         })
         .setup(|app| {
-            let show_i = MenuItem::with_id(app, "show", ns("tray.show", "Show / Hide window"), true, None::<&str>)?;
-            let mute_i = MenuItem::with_id(app, "mute", ns("tray.muteOff", "○ Mic Mute: OFF"), true, None::<&str>)?;
-            let deaf_i = MenuItem::with_id(app, "deafen", ns("tray.deafenOff", "○ Away: OFF"), true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", ns("tray.quit", "Quit SquadTalk"), true, None::<&str>)?;
+            let show_i = MenuItem::with_id(
+                app,
+                "show",
+                ns("tray.show", "Show / Hide window"),
+                true,
+                None::<&str>,
+            )?;
+            let mute_i = MenuItem::with_id(
+                app,
+                "mute",
+                ns("tray.muteOff", "○ Mic Mute: OFF"),
+                true,
+                None::<&str>,
+            )?;
+            let deaf_i = MenuItem::with_id(
+                app,
+                "deafen",
+                ns("tray.deafenOff", "○ Away: OFF"),
+                true,
+                None::<&str>,
+            )?;
+            let quit_i = MenuItem::with_id(
+                app,
+                "quit",
+                ns("tray.quit", "Quit SquadTalk"),
+                true,
+                None::<&str>,
+            )?;
             app.manage(TrayMenuItems {
                 show: show_i.clone(),
                 mute: mute_i.clone(),
@@ -2012,7 +2277,12 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
                             s.muted = !s.muted;
                             (
                                 s.muted,
-                                compute_tray_visual(s.connected, s.muted, s.deafened, s.mic_speaking),
+                                compute_tray_visual(
+                                    s.connected,
+                                    s.muted,
+                                    s.deafened,
+                                    s.mic_speaking,
+                                ),
                             )
                         };
                         update_tray_visual(app, &st.tray_visual, visual);
@@ -2033,7 +2303,12 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
                             s.deafened = !s.deafened;
                             (
                                 s.deafened,
-                                compute_tray_visual(s.connected, s.muted, s.deafened, s.mic_speaking),
+                                compute_tray_visual(
+                                    s.connected,
+                                    s.muted,
+                                    s.deafened,
+                                    s.mic_speaking,
+                                ),
                             )
                         };
                         update_tray_visual(app, &st.tray_visual, visual);
@@ -2075,7 +2350,8 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
                     let _ = window.hide();
                 }
             }
-        }).invoke_handler(tauri::generate_handler![
+        })
+        .invoke_handler(tauri::generate_handler![
             open_settings_window,
             set_native_strings,
             list_external_locales,
@@ -2109,6 +2385,7 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             delete_channel,
             update_channel_permissions,
             update_channel,
+            update_server_settings,
             kick_user,
             ban_user,
             unban_identity,
