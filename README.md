@@ -4,7 +4,13 @@
 
 Instead of burying essentials inside sluggish web wrappers or interrupting a session with background popups, SquadTalk keeps the workflow fast and predictable.
 
-![SquadTalk main interface](docs/screenshots/squadtalk-main-ui.png)
+<p align="center">
+  <a href="docs/screenshots/squadtalk-main-ui.png">
+    <img src="docs/screenshots/squadtalk-main-ui.png" alt="SquadTalk main interface" width="100%">
+  </a>
+</p>
+
+Click the screenshot to open it at full resolution.
 
 ## Why SquadTalk
 
