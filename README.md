@@ -14,16 +14,17 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 * **Deliberate update flow:** Manual update checks and release-driven upgrades keep background network surprises out of your session.
 * **Native Rust foundation:** Built on Tauri v2 for responsive UI behavior and straightforward local tooling.
 
-## What's New in v0.5.0
+## What's New in v0.5
 
-* **Roles and channel permissions:** Owner, Administrator, Moderator and User roles with channel-level join, speak, chat and moderation permissions.
-* **Server administration:** Owner-only role changes, token rotation and audit logs.
-* **Channel management:** Create categories and subchannels, edit channel settings, and set passwords and limits.
-* **Moderation:** Kick, ban, timeout, warning, server mute and server deafen actions.
-* **Chat:** Searchable server and channel history.
-* **Favorites:** Save per-server nicknames and passwords, pin TLS certificates and connect to a selected favorite automatically at startup.
-* **Profiles and social lists:** Local profiles, status, bios, avatars, friends and blocked-user lists stored on the client.
-* **Connection quality:** Live RTT and packet-loss indicators with automatic reconnect and restoration of the previous channel.
+* **Roles, groups, and channel permissions:** Owner, Administrator, Moderator and User roles plus configurable permission groups with per-channel group access; members of restricted channels stay hidden from unauthorized users.
+* **Server administration:** Edit server name and slot limit (up to 500 concurrent users) directly from **Admin → Server**, alongside owner-only role changes, token rotation, unbans and audit logs.
+* **Channel management & quick editing:** Create categories and subchannels, set passwords and user limits, and right-click any channel to edit it directly.
+* **Channel-aware chat:** The channel chat tab and message box show the active channel name (e.g. `# Team Alpha`), with searchable server and channel history.
+* **Quick Favorites bar:** Toggle **Favorites** in the top bar — left-click a saved server to connect or switch immediately, right-click to edit nickname, password, TLS pin, or startup auto-connect.
+* **Decibel VAD & audio ergonomics:** Decibel-scale voice activation threshold and responsive microphone meters, RNNoise suppression, AGC, local Soundboard, and quick mute/sound-off tray toggles.
+* **Performance panel & 500-user scaling:** Delta state synchronization for up to 500 users and an optional **Performance** panel showing live client and server CPU, memory, ping and packet loss.
+* **Moderation & social:** Kick, ban, timeout, warning, server mute/deafen, poke alerts, plus local profiles, statuses, avatars, friends and blocked lists.
+* **Full EN/PL localization:** Runtime language switching for UI, tray, and server notices, with support for external `locales/*.json` packs.
 * **Signed server updates:** Linux and Windows server releases include SHA-256 checksums and Ed25519 signatures; update installation remains limited to the server Owner.
 
 ## Security & Hardening
@@ -37,7 +38,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 ## Getting Started
 
 1. **Host a dedicated server:** You need a **SquadTalk server** hosted on **Windows or Linux**. Grab the server binary from **Releases** (or build it from source with `cargo build --release -p server`) and run it on a reachable machine.
-2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.63`).
+2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.64`).
 3. **Configure audio:** Launch **SquadTalk**, pick your input/output devices in **Settings → Audio**, and verify mute/deafen controls.
 4. **Join a room:** Connect using a relay room code or create/join an end-to-end-encrypted P2P room with an invite code.
 
