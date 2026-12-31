@@ -6,9 +6,7 @@ This guide covers installing, configuring, running, and updating the dedicated *
 
 ## Requirements & Networking
 
-* **Protocol & Port:** SquadTalk uses **QUIC over UDP**.
-  * **Dedicated server default:** `9987/udp` (configurable via `BIND_ADDR`).
-  * **P2P Relay mode (`--relay`) default:** `8799/udp`.
+* **Protocol & Port:** SquadTalk dedicated server uses **QUIC over UDP** on port `9987/udp` by default (configurable via `BIND_ADDR`).
 * **Firewall / Port Forwarding:** Make sure incoming **UDP** traffic on your chosen port (default `9987/udp`) is allowed in your OS firewall and forwarded on your router/VPS security group.
 
 ---
@@ -192,16 +190,3 @@ sudo cat /var/lib/squadtalk/admin_token.txt
   ./squadtalk-server --check-update
   ./squadtalk-server --update
   ```
-* **Linux helper script:** See [`scripts/squadtalk-relay-update.sh`](scripts/squadtalk-relay-update.sh) for an example `systemd` update script.
-
----
-
-## Optional: Running a P2P Relay Node
-
-To host only a P2P hole-punching / fallback relay (instead of a dedicated voice server):
-
-```bash
-./squadtalk-server --relay 0.0.0.0:8799
-```
-
-Open `8799/udp` in your firewall when running `--relay`.
