@@ -4,7 +4,7 @@
 
 Instead of burying essentials inside sluggish web wrappers or interrupting a session with background popups, SquadTalk keeps the workflow fast and predictable.
 
-<img width="982" height="936" alt="image" src="https://github.com/user-attachments/assets/29645eea-ae04-4b3a-a087-cb4fdc1e480b" />
+![SquadTalk main interface](docs/screenshots/squadtalk-main-ui.png)
 
 ## Why SquadTalk
 
