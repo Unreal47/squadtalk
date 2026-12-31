@@ -25,7 +25,7 @@ use client_core::{
     list_audio_devices, run_voice_session, AudioSettings, ClientCommand, ClientConfig, ClientEvent,
     SfxKind,
 };
-use protocol::{ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerRole, UserInfo};
+use protocol::{ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerGroup, ServerRole, UserInfo};
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
@@ -443,6 +443,7 @@ struct GuiSnapshot {
     deafened: bool,
     channels: Vec<ChannelInfo>,
     users: Vec<UserInfo>,
+    groups: Vec<ServerGroup>,
     mic_level: f32,
     mic_speaking: bool,
     peer_levels: Vec<PeerLevelDto>,
@@ -692,6 +693,7 @@ fn connect(
                     room_id,
                     channels,
                     users,
+                    groups,
                     server_history,
                     channel_history,
                 } => {
@@ -720,6 +722,7 @@ fn connect(
                             s.room_id = room_id;
                             s.channels = channels;
                             s.users = users;
+                            s.groups = groups;
                             s.chat_version = ver;
                             s.last_error = None;
                             push_log(
@@ -751,13 +754,14 @@ fn connect(
                     }
                     drop(s);
                 }
-                ClientEvent::StateUpdated { channels, users } => {
+                ClientEvent::StateUpdated { channels, users, groups } => {
                     let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                     if s.session_id == session_id {
                         let my_id = s.user_id;
                         s.is_admin = users.iter().any(|u| u.user_id == my_id && u.is_admin);
                         s.channels = channels;
                         s.users = users;
+                        s.groups = groups;
                     }
                 }
                 ClientEvent::JoinedRoom { room_id, history } => {
@@ -1173,6 +1177,41 @@ fn set_user_role(
             role,
         },
     )
+}
+
+#[tauri::command]
+fn save_group(group: ServerGroup, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::SaveGroup { group })
+}
+
+#[tauri::command]
+fn delete_group(group_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::DeleteGroup { group_id })
+}
+
+#[tauri::command]
+fn set_user_groups(target_user_id: u32, group_ids: Vec<String>, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::SetUserGroups { target_user_id, group_ids })
+}
+
+#[tauri::command]
+fn set_channel_groups(room_id: u16, group_ids: Vec<String>, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::SetChannelGroups { room_id, group_ids })
+}
+
+#[tauri::command]
+fn edit_chat(message_id: u64, text: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::EditChat { message_id, text })
+}
+
+#[tauri::command]
+fn delete_chat(message_id: u64, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::DeleteChat { message_id })
+}
+
+#[tauri::command]
+fn react_chat(message_id: u64, emoji: String, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::ReactChat { message_id, emoji })
 }
 
 #[tauri::command]
@@ -1999,6 +2038,13 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             claim_admin,
             confirm_admin,
             set_user_role,
+            save_group,
+            delete_group,
+            set_user_groups,
+            set_channel_groups,
+            edit_chat,
+            delete_chat,
+            react_chat,
             rotate_admin_token,
             check_server_update,
             apply_server_update,

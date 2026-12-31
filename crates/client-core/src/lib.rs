@@ -14,7 +14,7 @@ use dsp_audio::{
 use nnnoiseless::DenoiseState;
 use protocol::{
     ChannelInfo, ChatMessage, ChatScope, ClientControlMsg, PacketHeader, PacketType,
-    ServerControlMsg, UserInfo, FRAME_SAMPLES, MAX_UDP_PACKET, SAMPLE_RATE,
+    ServerControlMsg, ServerGroup, UserInfo, FRAME_SAMPLES, MAX_UDP_PACKET, SAMPLE_RATE,
 };
 use tokio::sync::mpsc;
 
@@ -331,6 +331,10 @@ pub enum ClientCommand {
         target_user_id: u32,
         role: protocol::ServerRole,
     },
+    SaveGroup { group: ServerGroup },
+    DeleteGroup { group_id: String },
+    SetUserGroups { target_user_id: u32, group_ids: Vec<String> },
+    SetChannelGroups { room_id: u16, group_ids: Vec<String> },
     RotateAdminToken,
     CheckServerUpdate,
     ApplyServerUpdate,
@@ -468,12 +472,14 @@ pub enum ClientEvent {
         room_id: u16,
         channels: Vec<ChannelInfo>,
         users: Vec<UserInfo>,
+        groups: Vec<ServerGroup>,
         server_history: Vec<ChatMessage>,
         channel_history: Vec<ChatMessage>,
     },
     StateUpdated {
         channels: Vec<ChannelInfo>,
         users: Vec<UserInfo>,
+        groups: Vec<ServerGroup>,
     },
     JoinedRoom {
         room_id: u16,
@@ -957,6 +963,7 @@ pub async fn run_voice_session(
             room_id,
             channels,
             users,
+            groups,
             server_history,
             channel_history,
         } => {
@@ -972,6 +979,7 @@ pub async fn run_voice_session(
                 room_id,
                 channels,
                 users,
+                groups,
                 server_history,
                 channel_history,
             });
@@ -1080,6 +1088,18 @@ pub async fn run_voice_session(
                             target_user_id,
                             role,
                         });
+                    }
+                    ClientCommand::SaveGroup { group } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SaveGroup { group });
+                    }
+                    ClientCommand::DeleteGroup { group_id } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::DeleteGroup { group_id });
+                    }
+                    ClientCommand::SetUserGroups { target_user_id, group_ids } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SetUserGroups { target_user_id, group_ids });
+                    }
+                    ClientCommand::SetChannelGroups { room_id, group_ids } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SetChannelGroups { room_id, group_ids });
                     }
                     ClientCommand::RotateAdminToken => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::RotateAdminToken);
@@ -1322,8 +1342,8 @@ pub async fn run_voice_session(
                             message,
                         });
                     }
-                    ServerControlMsg::StateUpdated { channels, users } => {
-                        let _ = event_tx.send(ClientEvent::StateUpdated { channels, users });
+                    ServerControlMsg::StateUpdated { channels, users, groups } => {
+                        let _ = event_tx.send(ClientEvent::StateUpdated { channels, users, groups });
                     }
                     ServerControlMsg::ChannelInviteCreated { invite } => {
                         let _ = event_tx.send(ClientEvent::Notice(format!(

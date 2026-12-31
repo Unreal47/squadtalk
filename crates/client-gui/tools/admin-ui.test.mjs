@@ -7,15 +7,21 @@ const source = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
 
 function element() {
     const classes = new Set();
+    const handlers = {};
     return {
         value: "",
         checked: false,
+        children: [],
+        handlers,
         classList: {
             add: (value) => classes.add(value),
             remove: (value) => classes.delete(value),
             contains: (value) => classes.has(value),
         },
-        appendChild() {},
+        appendChild(child) { this.children.push(child); },
+        append(...children) { this.children.push(...children); },
+        addEventListener(event, handler) { handlers[event] = handler; },
+        focus() {},
     };
 }
 
@@ -24,7 +30,7 @@ test("channel edit and permissions open the correct form", () => {
         "channelTitle", "channelSubmit", "channelPermissions", "chName", "chDesc",
         "chPass", "chLimit", "chRole", "chParent", "permCanJoin", "permCanSpeak",
         "permCanChat", "permCanMute", "permCanMove", "permCanManage",
-        "adminPanelModal", "channelModal",
+        "adminPanelModal", "channelModal", "channelBasicFields",
     ];
     const els = Object.fromEntries(names.map((name) => [name, element()]));
     const state = { channels: [], pendingChannelEditId: null, pendingPermissionChannelId: null };
@@ -45,39 +51,122 @@ test("channel edit and permissions open the correct form", () => {
     assert.equal(state.pendingPermissionChannelId, 2);
     assert.equal(els.permCanChat.checked, false);
     assert.equal(els.channelPermissions.classList.contains("hidden"), false);
+    assert.equal(els.channelBasicFields.classList.contains("hidden"), true);
 });
 
-test("owner role comes from the current user and actions wait for matching confirmation", async () => {
-    let actions = 0;
+test("subchannels are listed directly under their parent", () => {
+    const context = vm.createContext({});
+    vm.runInContext(source.slice(source.indexOf("function channelsInTreeOrder("), source.indexOf("function createRoleBadge(")), context);
+    const order = context.channelsInTreeOrder([
+        { id: 1 }, { id: 2 }, { id: 3 }, { id: 4, parentId: 2 }, { id: 5, parentId: 99 },
+    ]);
+    assert.equal(order.map((channel) => channel.id).join(), "1,2,4,3,5");
+});
+
+test("owner role comes from the current user", async () => {
     const users = [{ userId: 1, role: "owner", roomId: 1 }];
     const snap = {
         connected: true, userId: 1, roomId: 1, isAdmin: true, users, channels: [],
-        peerLevels: [], logs: [], chatVersion: 1, adminConfirmSeq: 0, lastError: null,
+        peerLevels: [], logs: [], chatVersion: 1, lastError: null,
     };
     const state = {
         connected: true, userId: 1, roomId: 1, users, audio: {}, chatVersion: 1,
-        adminConfirmSeq: 0, adminConfirmWaiting: true, pendingAdminConfirmOperation: "set_role:2:moderator",
-        pendingAdminConfirmAction: () => { actions += 1; }, lastLogSeq: 0, lastError: null,
+        lastLogSeq: 0, lastError: null,
     };
     const context = vm.createContext({
-        state, els: {}, invoke: async () => snap, Number, Map, Set,
-        clearAdminConfirmation: () => { state.adminConfirmWaiting = false; },
-        renderTopbar() {}, renderTree() {}, renderDetails() {}, pushLocalLog(_kind, text) { throw new Error(text); },
+        state, els: { adminPanelModal: { classList: { contains: () => true } } }, invoke: async () => snap, Number, Map, Set,
+        renderTopbar() {}, renderTree() {}, renderDetails() {}, triggerSfx() {},
+        pushLocalLog(_kind, text) { throw new Error(text); },
     });
+    vm.runInContext(source.slice(source.indexOf("function canViewChannelMembers("), source.indexOf("function applySelectionClasses(")), context);
     vm.runInContext(source.slice(source.indexOf("let polling = false;"), source.indexOf("\nrenderFavorites();", source.indexOf("let polling = false;"))), context);
     await context.pollState();
     assert.equal(state.role, "owner");
-    assert.equal(actions, 0);
-    snap.adminConfirmSeq = 1;
-    snap.adminConfirmOperation = "another_operation";
+});
+
+test("guest sees channels but not members above their role, even with an older server", async () => {
+    const users = [
+        { userId: 1, role: "user", roomId: 1 },
+        { userId: 2, role: "moderator", roomId: 3 },
+    ];
+    const snap = {
+        connected: true, userId: 1, roomId: 1, users,
+        channels: [{ id: 1, minRole: "user" }, { id: 3, minRole: "moderator" }],
+        peerLevels: [], logs: [], chatVersion: 1, lastError: null,
+    };
+    const state = {
+        connected: true, userId: 1, roomId: 1, users: [users[0]], audio: {}, chatVersion: 1,
+        lastLogSeq: 0, lastError: null,
+    };
+    const context = vm.createContext({
+        state, els: { adminPanelModal: { classList: { contains: () => true } } }, invoke: async () => snap, Number, Map, Set,
+        renderTopbar() {}, renderTree() {}, renderDetails() {}, triggerSfx() {},
+        pushLocalLog(_kind, text) { throw new Error(text); },
+    });
+    vm.runInContext(source.slice(source.indexOf("function canViewChannelMembers("), source.indexOf("function applySelectionClasses(")), context);
+    vm.runInContext(source.slice(source.indexOf("let polling = false;"), source.indexOf("\nrenderFavorites();", source.indexOf("let polling = false;"))), context);
     await context.pollState();
-    assert.equal(actions, 0);
-    snap.adminConfirmSeq = 2;
-    snap.adminConfirmOperation = "set_role:2:moderator";
+    assert.equal(state.channels.length, 2);
+    assert.equal(state.users.length, 1);
+    assert.equal(context.canViewChannelMembers(state.channels[1]), false);
+    assert.equal(context.hasHiddenChannelMembers(), true);
+    snap.users[0].role = "moderator";
     await context.pollState();
-    assert.equal(actions, 1);
-    await context.pollState();
-    assert.equal(actions, 1);
+    assert.equal(state.users.length, 2);
+    assert.equal(context.canViewChannelMembers(state.channels[1]), true);
+});
+
+test("channel membership visibility accepts either role or group", () => {
+    const state = { role: "user", userGroups: ["member"], channels: [] };
+    const context = vm.createContext({ state });
+    vm.runInContext(source.slice(source.indexOf("function canViewChannelMembers("), source.indexOf("function applySelectionClasses(")), context);
+    const channel = { minRole: "moderator", allowedGroups: ["member"] };
+    assert.equal(context.canViewChannelMembers(channel), true);
+    state.userGroups = [];
+    assert.equal(context.canViewChannelMembers(channel), false);
+    state.role = "moderator";
+    assert.equal(context.canViewChannelMembers(channel), true);
+});
+
+test("group editor displays and preserves configured permissions", () => {
+    const state = { role: "owner", effectivePermissions: [], editingGroupId: "" };
+    const els = { groupNameInput: element(), groupPermissions: element(), groupModal: element() };
+    const context = vm.createContext({ state, els, document: { createElement: element }, t: (key) => key });
+    vm.runInContext(source.slice(source.indexOf("function hasPermission("), source.indexOf("function openAdminPanel(")), context);
+    context.openGroupEditor({ id: "member", name: "Member", permissions: ["join", "kick"] });
+    assert.equal(state.editingGroupId, "member");
+    assert.equal(els.groupNameInput.value, "Member");
+    const checked = els.groupPermissions.children.flatMap((fieldset) => fieldset.children.slice(1))
+        .filter((label) => label.children[0].checked)
+        .map((label) => label.children[0].value);
+    assert.deepEqual(checked, ["join", "kick"]);
+    assert.equal(els.groupModal.classList.contains("hidden"), false);
+});
+
+test("owner changes a role without a token prompt", () => {
+    const calls = [];
+    const state = {
+        role: "owner", userId: 1, channels: [], groups: [],
+        users: [{ userId: 1, role: "owner" }, { userId: 2, role: "user", nick: "Other" }],
+    };
+    const names = ["rotateAdminTokenBtn", "checkServerUpdateBtn", "adminUserRoleList",
+        "adminChannelRoleList", "adminAuditList", "adminPanelModal"];
+    const els = Object.fromEntries(names.map((name) => [name, element()]));
+    const context = vm.createContext({
+        state, els, document: { createElement: element }, window: { confirm: () => true },
+        t: (key) => key,
+        hasPermission: () => true,
+        invoke: (cmd, args) => { calls.push({ cmd, args }); return Promise.resolve(); },
+    });
+    vm.runInContext(source.slice(source.indexOf("function openAdminPanel("), source.indexOf("function openChannelEditModal(")), context);
+    context.openAdminPanel();
+    const select = els.adminUserRoleList.children[0].children[1];
+    select.value = "moderator";
+    select.handlers.change();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].cmd, "set_user_role");
+    assert.equal(calls[0].args.targetUserId, 2);
+    assert.equal(calls[0].args.role, "moderator");
 });
 
 test("switching channels only asks for a password when needed", () => {

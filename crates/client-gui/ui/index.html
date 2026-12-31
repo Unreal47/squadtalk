@@ -136,7 +136,7 @@
                     <button id="tab-server" class="tab" type="button" data-i18n="tab.serverChat">Czat serwera</button>
                     <button id="tab-channel" class="tab" type="button" data-i18n="tab.channelChat">Czat kanału</button>
                 </div>
-                <input id="chat-search-input" type="search" class="chat-search" placeholder="Szukaj w czacie…" />
+                <input id="chat-search-input" type="search" class="chat-search" data-i18n-placeholder="chat.searchPh" data-i18n-aria-label="chat.searchPh" placeholder="Szukaj w czacie…" />
                 <button id="clear-log-btn" class="link-btn" type="button" data-i18n="btn.clearLogs">Wyczyść logi</button>
             </div>
 
@@ -176,7 +176,7 @@
         <form id="profile-form" class="modal-box">
             <div class="modal-head">
                 <span data-i18n="profile.title">Profil użytkownika</span>
-                <button type="button" class="link-btn modal-close" data-close="profile-modal" title="Zamknij" aria-label="Zamknij">×</button>
+                <button type="button" class="link-btn modal-close" data-close="profile-modal" data-i18n-title="btn.close" data-i18n-aria-label="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
             </div>
             <div class="modal-body">
                 <label class="modal-field">
@@ -208,7 +208,7 @@
         <div class="modal-box social-modal-box">
             <div class="modal-head">
                 <span data-i18n="social.title">Znajomi i zablokowani</span>
-                <button type="button" class="link-btn modal-close" data-close="social-modal" title="Zamknij" aria-label="Zamknij">×</button>
+                <button type="button" class="link-btn modal-close" data-close="social-modal" data-i18n-title="btn.close" data-i18n-aria-label="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
             </div>
             <div class="modal-body social-modal-body">
                 <section>
@@ -444,10 +444,6 @@
                             <input id="set-sfx-channel-only" type="checkbox" checked />
                             <span data-i18n="audio.sfxChannelOnly">Powiadomienia o wejściu/wyjściu tylko na moim kanale</span>
                         </label>
-                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-dim);">
-                            <input id="set-auto-reconnect" type="checkbox" checked />
-                            <span data-i18n="settings.autoReconnect">Automatycznie łącz ponownie po utracie połączenia</span>
-                        </label>
                         <div class="modal-field">
                             <div class="slider-head">
                                 <label for="set-sfx-vol" data-i18n="audio.sfxVol">Głośność dźwięków SFX</label>
@@ -455,6 +451,14 @@
                             </div>
                             <input id="set-sfx-vol" type="range" min="0" max="150" step="5" value="65" />
                         </div>
+                    </div>
+
+                    <div class="settings-section">
+                        <span class="settings-title" data-i18n="settings.connectionTitle">Połączenie</span>
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text-dim);">
+                            <input id="set-auto-reconnect" type="checkbox" checked />
+                            <span data-i18n="settings.autoReconnect">Automatycznie łącz ponownie po utracie połączenia</span>
+                        </label>
                     </div>
                 </div>
 
@@ -501,28 +505,25 @@
                         </div>
                     </div>
                 </div>
+
+                <div class="settings-section" style="margin-top:14px;">
+                    <div class="settings-row-head">
+                        <span class="settings-title" data-i18n="update.title">Aktualizacje</span>
+                        <span id="settings-app-version" style="font-size:12px;opacity:0.75;">—</span>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                        <button id="check-update-btn" data-action="check-update" type="button" class="btn btn-subtle" data-i18n="update.checkBtn">Sprawdź aktualizacje</button>
+                        <button id="apply-update-btn" data-action="apply-update" type="button" class="btn btn-accent" data-i18n="update.applyBtn" disabled>Zainstaluj aktualizację</button>
+                    </div>
+                    <div id="update-status" data-update-status class="settings-hint" role="status" aria-live="polite" style="margin-top:8px;"></div>
+                </div>
             </div>
 
-            
-                <div style="padding:0 16px 12px;">
-                    <div class="settings-section" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);">
-                        <div class="settings-row-head">
-                            <span class="settings-title" data-i18n="update.title">Aktualizacje</span>
-                            <span id="settings-app-version" style="font-size:12px;opacity:0.75;">—</span>
-                        </div>
-                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-                            <button id="check-update-btn" data-action="check-update" type="button" class="btn btn-subtle" data-i18n="update.checkBtn">Sprawdź aktualizacje</button>
-                            <button id="apply-update-btn" data-action="apply-update" type="button" class="btn btn-accent" data-i18n="update.applyBtn" disabled>Zainstaluj aktualizację</button>
-                        </div>
-                        <div id="update-status" data-update-status class="settings-hint" role="status" aria-live="polite" style="margin-top:8px;"></div>
-                    </div>
-                </div>
-                <div class="modal-foot">
-                <button id="reset-audio-btn" type="button" class="btn btn-subtle" data-i18n="btn.defaults">Przywróć domyślne</button>
-                <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:12px;">
-  <a id="buy-coffee-btn" class="link-btn" href="https://buymeacoffee.com/squadtalk" data-external-url="https://buymeacoffee.com/squadtalk" target="_blank" rel="noopener noreferrer" style="font-size:12px;opacity:0.85;" data-i18n="bmc.support" data-i18n-title="bmc.support" title="Wesprzyj SquadTalk (Buy Me a Coffee)">Wesprzyj SquadTalk (Buy Me a Coffee)</a>
-  <button type="button" class="btn btn-accent" data-close="settings-modal" data-i18n="btn.done">Gotowe</button>
-</div>
+            <div class="modal-foot favorite-modal-foot">
+                <button id="reset-audio-btn" type="button" class="btn btn-subtle" data-i18n="btn.defaults">Przywróć domyślne audio</button>
+                <span class="modal-foot-spacer"></span>
+                <a id="buy-coffee-btn" class="link-btn" href="https://buymeacoffee.com/squadtalk" data-external-url="https://buymeacoffee.com/squadtalk" target="_blank" rel="noopener noreferrer" style="font-size:12px;opacity:0.85;" data-i18n="bmc.support" data-i18n-title="bmc.support" title="Wesprzyj SquadTalk (Buy Me a Coffee)">Wesprzyj SquadTalk (Buy Me a Coffee)</a>
+                <button type="button" class="btn btn-accent" data-close="settings-modal" data-i18n="btn.done">Gotowe</button>
             </div>
         </div>
     </div>
@@ -569,30 +570,96 @@
         <div class="modal-box admin-panel-box">
             <div class="modal-head">
                 <span data-i18n="admin.panelTitle">Panel administratora</span>
-                <button type="button" class="link-btn modal-close" data-close="admin-panel-modal" title="Zamknij" aria-label="Zamknij">×</button>
+                <button type="button" class="link-btn modal-close" data-close="admin-panel-modal" data-i18n-title="btn.close" data-i18n-aria-label="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
+            </div>
+            <div class="tabs admin-tabs" role="tablist">
+                <button type="button" class="tab active" role="tab" aria-selected="true" data-admin-tab="users" data-i18n="admin.tabUsers">Użytkownicy</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-admin-tab="groups" data-i18n="groups.title">Grupy</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-admin-tab="channels" data-i18n="details.channelsCount">Kanały</button>
+                <button type="button" class="tab" role="tab" aria-selected="false" data-admin-tab="server" data-i18n="details.kindServer">Serwer</button>
             </div>
             <div class="modal-body admin-panel-body">
-                <section class="admin-panel-section">
-                    <h3 data-i18n="admin.rolesTitle">Role użytkowników</h3>
+                <section class="admin-panel-section" data-admin-panel="users">
+                    <p class="settings-hint" data-i18n="admin.usersHint">Rolę może zmienić tylko właściciel. Grupy przydzielisz osobom, które mają mniej uprawnień niż Ty.</p>
                     <div id="admin-user-role-list" class="admin-role-list"></div>
                 </section>
-                <section class="admin-panel-section">
-                    <h3 data-i18n="admin.channelsTitle">Uprawnienia kanałów</h3>
+                <section class="admin-panel-section hidden" data-admin-panel="groups">
+                    <p class="settings-hint" data-i18n="groups.permissionsHint">Uprawnienia grup użytkownika sumują się. Guest działa tylko, gdy użytkownik nie ma innej grupy ani roli.</p>
+                    <button id="new-group-btn" type="button" class="btn btn-accent" data-i18n="groups.create">Nowa grupa</button>
+                    <div id="admin-group-list" class="admin-role-list"></div>
+                </section>
+                <section class="admin-panel-section hidden" data-admin-panel="channels">
+                    <p class="settings-hint" data-i18n="admin.channelsHint">Pod nazwą kanału widać, kto może zobaczyć jego uczestników.</p>
+                    <button type="button" class="btn btn-accent" id="admin-panel-new-channel" data-i18n="admin.newChannel">+ Nowy kanał lub podkanał</button>
                     <div id="admin-channel-role-list" class="admin-role-list"></div>
                 </section>
-                <section class="admin-panel-section admin-audit-section">
-                    <h3 data-i18n="admin.auditTitle">Audyt działań</h3>
-                    <div id="admin-audit-list" class="admin-role-list"></div>
-                    <div id="server-update-status" class="muted-label"></div>
+                <section class="admin-panel-section hidden" data-admin-panel="server">
+                    <div id="unban-section" class="admin-card">
+                        <h3 data-i18n="groups.unbanTitle">Odbanuj tożsamość</h3>
+                        <form id="unban-form" class="admin-inline-form">
+                            <input id="unban-identity" type="text" required data-i18n-placeholder="groups.identityPlaceholder" data-i18n-aria-label="groups.identityPlaceholder" placeholder="UID klienta" />
+                            <button type="submit" class="btn btn-subtle" data-i18n="groups.unban">Odbanuj</button>
+                        </form>
+                    </div>
+                    <div class="admin-card">
+                        <h3 data-i18n="admin.updateTitle">Aktualizacja serwera</h3>
+                        <div id="server-update-status" class="muted-label"></div>
+                        <button type="button" class="btn btn-subtle" id="check-server-update-btn" data-i18n="admin.updateServer">Aktualizuj serwer</button>
+                    </div>
+                    <div class="admin-card">
+                        <h3 data-i18n="admin.ownerTitle">Właściciel serwera</h3>
+                        <p class="settings-hint" data-i18n="admin.ownerHint">Token właściciela nadaje pełne uprawnienia. Rotacja unieważnia stary token.</p>
+                        <button type="button" class="btn btn-subtle" id="claim-owner-btn" data-i18n="groups.claimOwner">Podaj token ownera</button>
+                        <button type="button" class="btn btn-danger-outline" id="rotate-admin-token-btn" data-i18n="admin.rotateToken">Rotuj token ownera</button>
+                    </div>
+                    <div class="admin-card">
+                        <h3 data-i18n="admin.auditTitle">Audyt działań</h3>
+                        <div id="admin-audit-list"></div>
+                    </div>
                 </section>
             </div>
             <div class="modal-foot">
-                <button type="button" class="btn btn-accent" id="admin-panel-new-channel" data-i18n="admin.newChannel">+ Nowy kanał lub podkanał</button>
-                <button type="button" class="btn btn-danger" id="rotate-admin-token-btn" data-i18n="admin.rotateToken">Rotuj token ownera</button>
-                <button type="button" class="btn btn-subtle" id="check-server-update-btn" data-i18n="admin.updateServer">Aktualizuj serwer</button>
                 <button type="button" class="btn btn-subtle" data-close="admin-panel-modal" data-i18n="btn.close">Zamknij</button>
             </div>
         </div>
+    </div>
+
+    <div id="group-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="group-form" class="modal-box">
+            <div class="modal-head">
+                <span id="group-modal-title">Edytuj grupę</span>
+                <button type="button" class="link-btn modal-close" data-close="group-modal" data-i18n-title="btn.close" data-i18n-aria-label="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
+            </div>
+            <div class="modal-body">
+                <label class="modal-field">
+                    <span data-i18n="groups.name">Nazwa grupy</span>
+                    <input id="group-name-input" type="text" maxlength="32" required />
+                </label>
+                <p class="settings-hint" data-i18n="groups.permissionsHint">Uprawnienia grup użytkownika sumują się. Guest działa tylko, gdy użytkownik nie ma innej grupy ani roli.</p>
+                <div id="group-permissions" class="permission-categories"></div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-subtle" data-close="group-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button type="submit" class="btn btn-accent" data-i18n="channel.save">Zapisz</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="channel-groups-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="channel-groups-form" class="modal-box">
+            <div class="modal-head">
+                <span id="channel-groups-title">Dostęp grup do kanału</span>
+                <button type="button" class="link-btn modal-close" data-close="channel-groups-modal" data-i18n-title="btn.close" data-i18n-aria-label="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
+            </div>
+            <div class="modal-body">
+                <p class="settings-hint" data-i18n="groups.channelHint">Dostęp ma osoba spełniająca minimalną rolę albo należąca do wybranej grupy.</p>
+                <div id="channel-groups-list" class="permission-grid"></div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-subtle" data-close="channel-groups-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button type="submit" class="btn btn-accent" data-i18n="channel.save">Zapisz</button>
+            </div>
+        </form>
     </div>
 
     <div id="channel-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
@@ -602,6 +669,7 @@
                 <button type="button" class="link-btn modal-close" data-close="channel-modal" data-i18n-title="btn.close" data-i18n-aria-label="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
             </div>
             <div class="modal-body">
+                <div id="channel-basic-fields">
                 <label class="modal-field">
                     <span data-i18n="modal.channelName">Nazwa kanału</span>
                     <input id="ch-name-input" type="text" maxlength="32" required />
@@ -628,6 +696,7 @@
                         <option value="administrator" data-i18n="admin.roleAdministrator">Administrator</option>
                         <option value="owner" data-i18n="admin.roleOwner">Właściciel</option>
                     </select>
+                    <span class="settings-hint" data-i18n="channel.minRoleHint">Osoby z niższą rolą widzą kanał, ale nie jego uczestników.</span>
                 </label>
                 <label class="modal-field">
                     <span data-i18n="channel.parent">Kategoria / kanał nadrzędny</span>
@@ -635,14 +704,16 @@
                         <option value="" data-i18n="channel.noParent">Bez kategorii</option>
                     </select>
                 </label>
-                <div id="channel-permissions" class="permission-grid">
+                </div>
+                <fieldset id="channel-permissions" class="permission-grid">
+                    <legend data-i18n="channel.permissionsLegend">Co wolno na tym kanale</legend>
                     <label><input id="perm-can-join" type="checkbox" checked /><span data-i18n="channel.joinPermission">Wchodzenie</span></label>
                     <label><input id="perm-can-speak" type="checkbox" checked /><span data-i18n="channel.speakPermission">Mówienie</span></label>
                     <label><input id="perm-can-chat" type="checkbox" checked /><span data-i18n="channel.chatPermission">Pisanie</span></label>
                     <label><input id="perm-can-mute" type="checkbox" /><span data-i18n="channel.mutePermission">Wyciszanie</span></label>
                     <label><input id="perm-can-move" type="checkbox" /><span data-i18n="channel.movePermission">Przenoszenie</span></label>
                     <label><input id="perm-can-manage" type="checkbox" /><span data-i18n="channel.managePermission">Zarządzanie</span></label>
-                </div>
+                </fieldset>
             </div>
             <div class="modal-foot">
                 <button type="button" class="btn btn-subtle" data-close="channel-modal" data-i18n="btn.cancel">Anuluj</button>

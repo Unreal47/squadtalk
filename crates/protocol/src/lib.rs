@@ -137,6 +137,44 @@ pub struct ChannelInfo {
     pub parent_id: Option<u16>,
     #[serde(default)]
     pub permissions: ChannelPermissions,
+    #[serde(default)]
+    pub allowed_groups: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum GroupPermission {
+    Join,
+    Speak,
+    Chat,
+    SendImages,
+    Poke,
+    ReactChat,
+    EditOwnMessages,
+    DeleteOwnMessages,
+    CreateChannel,
+    EditChannel,
+    DeleteChannel,
+    ManageChannelPermissions,
+    Mute,
+    Deafen,
+    Move,
+    Kick,
+    Ban,
+    Unban,
+    Warn,
+    Timeout,
+    EditOthersMessages,
+    DeleteOthersMessages,
+    ManageGroups,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerGroup {
+    pub id: String,
+    pub name: String,
+    pub permissions: Vec<GroupPermission>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -190,6 +228,10 @@ pub struct UserInfo {
     pub is_admin: bool,
     #[serde(default)]
     pub role: ServerRole,
+    #[serde(default)]
+    pub groups: Vec<String>,
+    #[serde(default)]
+    pub effective_permissions: Vec<GroupPermission>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -272,6 +314,20 @@ pub enum ClientControlMsg {
     SetUserRole {
         target_user_id: u32,
         role: ServerRole,
+    },
+    SaveGroup {
+        group: ServerGroup,
+    },
+    DeleteGroup {
+        group_id: String,
+    },
+    SetUserGroups {
+        target_user_id: u32,
+        group_ids: Vec<String>,
+    },
+    SetChannelGroups {
+        room_id: u16,
+        group_ids: Vec<String>,
     },
     RotateAdminToken,
     CheckServerUpdate,
@@ -414,6 +470,8 @@ pub enum ServerControlMsg {
         room_id: u16,
         channels: Vec<ChannelInfo>,
         users: Vec<UserInfo>,
+        #[serde(default)]
+        groups: Vec<ServerGroup>,
         server_history: Vec<ChatMessage>,
         channel_history: Vec<ChatMessage>,
         #[serde(default)]
@@ -427,6 +485,8 @@ pub enum ServerControlMsg {
     StateUpdated {
         channels: Vec<ChannelInfo>,
         users: Vec<UserInfo>,
+        #[serde(default)]
+        groups: Vec<ServerGroup>,
     },
     ChannelInviteCreated {
         invite: ChannelInvite,

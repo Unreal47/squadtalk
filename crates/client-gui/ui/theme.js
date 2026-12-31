@@ -81,6 +81,7 @@ function applyTheme(patch = {}) {
     root.setProperty("--text", light ? "#0f172a" : "#e5e7eb");
     root.setProperty("--text-dim", light ? "#475569" : "#94a3b8");
     root.setProperty("--border", light ? "rgba(15, 23, 42, 0.14)" : "rgba(255, 255, 255, 0.08)");
+    root.setProperty("color-scheme", light ? "light" : "dark");
     root.setProperty("--accent", activeTheme.accent);
     root.setProperty("--speak", activeTheme.speak || activeTheme.accent);
     root.setProperty("--accent-soft", `${activeTheme.accent}26`);
