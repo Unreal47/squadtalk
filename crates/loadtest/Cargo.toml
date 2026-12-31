@@ -1,0 +1,19 @@
+[package]
+name = "loadtest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+tokio.workspace = true
+quinn.workspace = true
+bytes.workspace = true
+serde_json.workspace = true
+protocol.workspace = true
+net.workspace = true
+anyhow.workspace = true
+
+[[bin]]
+name = "squadtalk-loadtest"
+path = "src/main.rs"

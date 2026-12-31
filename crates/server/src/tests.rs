@@ -34,6 +34,14 @@ async fn connect_with_welcome(
     server: &ServerHandle,
     identity: &net::ClientIdentity,
 ) -> (quinn::Endpoint, quinn::Connection, quinn::SendStream, quinn::RecvStream, ServerControlMsg) {
+    connect_client(server, identity, false).await
+}
+
+async fn connect_client(
+    server: &ServerHandle,
+    identity: &net::ClientIdentity,
+    supports_delta: bool,
+) -> (quinn::Endpoint, quinn::Connection, quinn::SendStream, quinn::RecvStream, ServerControlMsg) {
     let (endpoint, conn, _) = net::connect_quic(server.local_addr(), None).await.unwrap();
     let (mut send, mut recv) = conn.accept_bi().await.unwrap();
     let challenge = match net::recv_control(&mut recv).await.unwrap() {
@@ -47,6 +55,7 @@ async fn connect_with_welcome(
         muted: false,
         deafened: false,
         password: None,
+        supports_delta,
     }).await.unwrap();
     let welcome = match net::recv_control(&mut recv).await.unwrap() {
         msg @ ServerControlMsg::Welcome { .. } => msg,
@@ -67,6 +76,48 @@ async fn receive_matching(
             }
         }
     }).await.expect("server response timed out")
+}
+
+#[tokio::test]
+async fn delta_clients_receive_only_what_changed() {
+    let suffix = net::hex_encode(&net::random_bytes::<8>().unwrap());
+    let dir = TestDir(std::env::temp_dir().join(format!("squadtalk-delta-test-{suffix}")));
+    std::fs::create_dir(&dir.0).unwrap();
+    let viewer = net::ClientIdentity::load_or_create(&dir.0.join("viewer.key")).unwrap();
+    let other = net::ClientIdentity::load_or_create(&dir.0.join("other.key")).unwrap();
+    let server = ServerHandle::start(ServerOptions {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        data_dir: dir.0.clone(),
+        admin_token_override: None,
+        print_stdout: false,
+    }).await.unwrap();
+    let (_viewer_endpoint, _viewer_conn, _viewer_send, mut viewer_recv, _) =
+        connect_client(&server, &viewer, true).await;
+    let (_other_endpoint, other_conn, mut other_send, _other_recv, welcome) =
+        connect_client(&server, &other, true).await;
+    let ServerControlMsg::Welcome { user_id: other_id, users, .. } = welcome else { unreachable!() };
+    assert_eq!(users.len(), 2);
+    assert!(users.iter().all(|u| u.effective_permissions.is_empty() != (u.user_id == other_id)));
+
+    let is_state = |msg: &ServerControlMsg| matches!(
+        msg, ServerControlMsg::StateDelta { .. } | ServerControlMsg::StateUpdated { .. }
+    );
+    let joined = receive_matching(&mut viewer_recv, is_state).await;
+    assert!(matches!(joined, ServerControlMsg::StateDelta { users, channels: None, groups: None, .. }
+        if users.len() == 1 && users[0].user_id == other_id));
+
+    net::send_control(&mut other_send, &ClientControlMsg::SetStatus {
+        muted: true, deafened: false,
+    }).await.unwrap();
+    let muted = receive_matching(&mut viewer_recv, is_state).await;
+    assert!(matches!(muted, ServerControlMsg::StateDelta { users, removed_user_ids, .. }
+        if users.len() == 1 && users[0].muted && removed_user_ids.is_empty()));
+
+    other_conn.close(0u32.into(), b"bye");
+    let left = receive_matching(&mut viewer_recv, is_state).await;
+    assert!(matches!(left, ServerControlMsg::StateDelta { users, removed_user_ids, .. }
+        if users.is_empty() && removed_user_ids == [other_id]));
+    server.stop();
 }
 
 #[tokio::test]
@@ -126,28 +177,12 @@ async fn restricted_channel_members_are_filtered_per_recipient() {
     net::send_control(&mut owner_send, &ClientControlMsg::SendChat {
         scope: ChatScope::Channel, text: "private".into(), image_data_url: None, image_name: None,
     }).await.unwrap();
-    let private = receive_matching(&mut owner_recv, |msg| matches!(
+    receive_matching(&mut owner_recv, |msg| matches!(
         msg, ServerControlMsg::ChatBroadcast(chat) if chat.text == "private"
     )).await;
-    let ServerControlMsg::ChatBroadcast(private) = private else { unreachable!() };
-    net::send_control(&mut owner_send, &ClientControlMsg::EditChat {
-        message_id: private.id, text: "private edited".into(),
-    }).await.unwrap();
-    receive_matching(&mut owner_recv, |msg| matches!(
-        msg, ServerControlMsg::ChatBroadcast(chat) if chat.text == "private edited"
-    )).await;
-    for action in [
-        ClientControlMsg::EditChat { message_id: private.id, text: "unauthorized".into() },
-        ClientControlMsg::DeleteChat { message_id: private.id },
-        ClientControlMsg::ReactChat { message_id: private.id, emoji: "ok".into() },
-    ] {
-        net::send_control(&mut guest_send, &action).await.unwrap();
-        assert!(matches!(next_relevant(&mut guest_recv).await, ServerControlMsg::Error { .. }));
-    }
     net::send_control(&mut guest_send, &ClientControlMsg::Ping { nonce: 99, sent_at_ms: 0 }).await.unwrap();
     receive_matching(&mut guest_recv, |msg| {
         assert!(!matches!(msg, ServerControlMsg::ChatBroadcast(chat) if chat.scope == ChatScope::Channel));
-        assert!(!matches!(msg, ServerControlMsg::Notice { text } if text.contains("edited a message")));
         matches!(msg, ServerControlMsg::Pong { nonce: 99, .. })
     }).await;
 
@@ -157,20 +192,6 @@ async fn restricted_channel_members_are_filtered_per_recipient() {
         if channels.iter().any(|c| c.id == 3)
             && !users.iter().any(|u| u.user_id == owner_id)
             && server_history.iter().any(|chat| chat.id == message_id && chat.room_id == 0)));
-    net::send_control(&mut guest_send, &ClientControlMsg::ReactChat {
-        message_id, emoji: "ok".into(),
-    }).await.unwrap();
-    receive_matching(&mut guest_recv, |msg| matches!(msg, ServerControlMsg::ChatBroadcast(chat)
-        if chat.id == message_id && !chat.reactions.is_empty())).await;
-    net::send_control(&mut owner_send, &ClientControlMsg::EditChat {
-        message_id, text: "edited".into(),
-    }).await.unwrap();
-    receive_matching(&mut guest_recv, |msg| matches!(msg, ServerControlMsg::ChatBroadcast(chat)
-        if chat.id == message_id && chat.text == "edited" && chat.edited)).await;
-    net::send_control(&mut owner_send, &ClientControlMsg::DeleteChat { message_id }).await.unwrap();
-    receive_matching(&mut guest_recv, |msg| matches!(msg, ServerControlMsg::ChatBroadcast(chat)
-        if chat.id == message_id && chat.deleted)).await;
-
     let (_second_endpoint, _second_conn, mut second_send, mut second_recv, second_id) =
         connect_identity(&server, &guest).await;
     net::send_control(&mut owner_send, &ClientControlMsg::SetUserRole {
@@ -339,6 +360,55 @@ async fn groups_enforce_permissions_delegation_and_channel_access_across_restart
 }
 
 #[tokio::test]
+async fn server_stats_count_voice_and_require_administrator() {
+    let suffix = net::hex_encode(&net::random_bytes::<8>().unwrap());
+    let dir = TestDir(std::env::temp_dir().join(format!("squadtalk-stats-test-{suffix}")));
+    std::fs::create_dir(&dir.0).unwrap();
+    let owner = net::ClientIdentity::load_or_create(&dir.0.join("owner.key")).unwrap();
+    let guest = net::ClientIdentity::load_or_create(&dir.0.join("guest.key")).unwrap();
+    std::fs::write(dir.0.join(ADMINS_FILE), serde_json::to_vec(
+        &HashMap::from([(owner.identity_id.clone(), ServerRole::Owner)])
+    ).unwrap()).unwrap();
+    let server = ServerHandle::start(ServerOptions {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        data_dir: dir.0.clone(),
+        admin_token_override: None,
+        print_stdout: false,
+    }).await.unwrap();
+    let (_owner_endpoint, _owner_conn, mut owner_send, mut owner_recv, _) =
+        connect_identity(&server, &owner).await;
+    let (_guest_endpoint, guest_conn, mut guest_send, mut guest_recv, welcome) =
+        connect_with_welcome(&server, &guest).await;
+    assert!(matches!(welcome, ServerControlMsg::Welcome { supports_stats: true, .. }));
+
+    net::send_control(&mut guest_send, &ClientControlMsg::GetServerStats).await.unwrap();
+    assert!(matches!(next_relevant(&mut guest_recv).await, ServerControlMsg::Error { .. }));
+
+    let mut packet = [0u8; MAX_UDP_PACKET];
+    let len = protocol::encode(&protocol::PacketHeader::voice(1, 0, 1, 0), b"voice", &mut packet).unwrap();
+    guest_conn.send_datagram(Bytes::copy_from_slice(&packet[..len])).unwrap();
+
+    let stats = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            net::send_control(&mut owner_send, &ClientControlMsg::GetServerStats).await.unwrap();
+            let reply = receive_matching(&mut owner_recv, |msg| {
+                matches!(msg, ServerControlMsg::ServerStats { .. })
+            }).await;
+            let ServerControlMsg::ServerStats { stats } = reply else { unreachable!() };
+            if stats.voice_out_packets > 0 {
+                return stats;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.expect("voice was not counted");
+
+    assert_eq!(stats.clients, 2);
+    assert_eq!((stats.voice_in_packets, stats.voice_out_packets), (1, 1));
+    assert_eq!(stats.voice_in_bytes, len as u64);
+    assert!(stats.memory_bytes > 0);
+}
+
+#[tokio::test]
 async fn group_changes_fail_without_persistence() {
     let suffix = net::hex_encode(&net::random_bytes::<8>().unwrap());
     let dir = TestDir(std::env::temp_dir().join(format!("squadtalk-group-save-test-{suffix}")));
@@ -452,7 +522,7 @@ async fn restricted_default_channel_never_receives_unauthorized_users() {
     net::send_control(&mut send, &ClientControlMsg::Hello {
         nick: "test".into(), public_key_hex: guest.public_key_hex.clone(),
         signature_hex: guest.sign_challenge(&challenge).unwrap(),
-        muted: false, deafened: false, password: None,
+        muted: false, deafened: false, password: None, supports_delta: false,
     }).await.unwrap();
     assert!(matches!(
         tokio::time::timeout(Duration::from_secs(5), net::recv_control(&mut recv)).await.unwrap().unwrap(),
@@ -586,7 +656,7 @@ async fn channel_invites_are_rejected_without_bypassing_permissions() {
     let signature_hex = identity.sign_challenge(&challenge).unwrap();
     net::send_control(&mut send, &ClientControlMsg::Hello {
         nick: "test".into(), public_key_hex: identity.public_key_hex, signature_hex,
-        muted: false, deafened: false, password: None,
+        muted: false, deafened: false, password: None, supports_delta: false,
     }).await.unwrap();
     assert!(matches!(net::recv_control(&mut recv).await.unwrap(), ServerControlMsg::Welcome { .. }));
 

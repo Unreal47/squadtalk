@@ -898,8 +898,12 @@ els.favoriteForm.addEventListener("submit", async (e) => {
     await doConnect(fav.fingerprint || null);
 });
 
+function localizeMessage(text) {
+    return window.SquadI18n?.localizeMessage(text) ?? text;
+}
+
 function pushLocalLog(kind, text) {
-    state.logs.push({ time: fmtTime(), kind, text });
+    state.logs.push({ time: fmtTime(), kind, text: localizeMessage(text) });
     if (state.logs.length > 200) state.logs.shift();
     if (state.activeTab === "events") renderBottom();
 }
@@ -928,12 +932,10 @@ function openAdminModal() {
 function hasPermission(permission) {
     if (state.role === "owner") return true;
     if (state.effectivePermissions) return state.effectivePermissions.includes(permission);
-    if (["join", "speak", "chat", "sendImages", "poke", "reactChat",
-        "editOwnMessages", "deleteOwnMessages"].includes(permission)) return true;
+    if (["join", "speak", "chat", "sendImages", "poke"].includes(permission)) return true;
     if (state.role === "administrator") return true;
     return state.role === "moderator" && [
         "kick", "warn", "timeout", "mute", "deafen", "move",
-        "editOthersMessages", "deleteOthersMessages",
     ].includes(permission);
 }
 
@@ -945,10 +947,9 @@ function canOpenAdminPanel() {
 
 const GROUP_PERMISSION_CATEGORIES = {
     voice: ["join", "speak", "poke"],
-    chat: ["chat", "sendImages", "reactChat", "editOwnMessages", "deleteOwnMessages"],
+    chat: ["chat", "sendImages"],
     channels: ["createChannel", "editChannel", "deleteChannel", "manageChannelPermissions"],
-    moderation: ["mute", "deafen", "move", "warn", "timeout", "kick", "ban", "unban",
-        "editOthersMessages", "deleteOthersMessages"],
+    moderation: ["mute", "deafen", "move", "warn", "timeout", "kick", "ban", "unban"],
     management: ["manageGroups"],
 };
 
@@ -1492,8 +1493,8 @@ function buildContextMenuForRow(kind, id) {
         const items = [
             { label: state.muted ? t("ctx.unmuteMic") : t("ctx.muteMic"), action: toggleMute },
             { label: state.deafened ? t("ctx.undeafen") : t("ctx.deafen"), action: toggleDeafen },
-            { label: "Edytuj profil", action: openProfileModal },
-            { label: "Znajomi i blokady", action: openSocialModal },
+            { label: t("profile.edit"), action: openProfileModal },
+            { label: t("social.title"), action: openSocialModal },
             { label: t("ctx.audioSettings"), action: openSettingsModal },
         ];
         if (!state.isAdmin) {
@@ -2453,12 +2454,6 @@ function renderBottom() {
                 const body = document.createElement("div");
                 body.className = "chat-body";
                 body.innerHTML = linkifyChatText(msg.text);
-                if (msg.edited) {
-                    const edited = document.createElement("span");
-                    edited.className = "chat-edited";
-                    edited.textContent = t("chat.edited");
-                    body.appendChild(edited);
-                }
                 box.appendChild(body);
             }
 
@@ -2474,52 +2469,6 @@ function renderBottom() {
                 box.appendChild(img);
             }
 
-            const reactions = new Map();
-            for (const reaction of msg.reactions || []) {
-                reactions.set(reaction.emoji, (reactions.get(reaction.emoji) || 0) + 1);
-            }
-            if (reactions.size) {
-                const summary = document.createElement("div");
-                summary.className = "chat-reactions";
-                summary.textContent = [...reactions].map(([emoji, count]) => `${emoji} ${count}`).join("  ");
-                box.appendChild(summary);
-            }
-            if (state.connected && !msg.deleted) {
-                const actions = document.createElement("div");
-                actions.className = "chat-actions";
-                const addAction = (label, callback) => {
-                    const button = document.createElement("button");
-                    button.type = "button";
-                    button.className = "link-btn";
-                    button.textContent = label;
-                    button.addEventListener("click", callback);
-                    actions.appendChild(button);
-                };
-                const isOwn = msg.senderId === state.userId;
-                if (msg.text && ((isOwn && hasPermission("editOwnMessages")) || hasPermission("editOthersMessages"))) {
-                    addAction(t("groups.editMessage"), () => {
-                        const text = window.prompt(t("groups.editMessage"), msg.text)?.trim();
-                        if (text) invoke?.("edit_chat", { messageId: msg.id, text })
-                            .catch((error) => pushLocalLog("err", String(error)));
-                    });
-                }
-                if ((isOwn && hasPermission("deleteOwnMessages")) || hasPermission("deleteOthersMessages")) {
-                    addAction(t("groups.deleteMessage"), () => {
-                        if (window.confirm(t("groups.confirmDeleteMessage"))) {
-                            invoke?.("delete_chat", { messageId: msg.id })
-                                .catch((error) => pushLocalLog("err", String(error)));
-                        }
-                    });
-                }
-                if (hasPermission("reactChat")) {
-                    addAction(t("groups.react"), () => {
-                        const emoji = window.prompt(t("groups.reactPrompt"), "")?.trim();
-                        if (emoji) invoke?.("react_chat", { messageId: msg.id, emoji })
-                            .catch((error) => pushLocalLog("err", String(error)));
-                    });
-                }
-                if (actions.childElementCount) box.appendChild(actions);
-            }
             els.logList.appendChild(box);
         }
     }
@@ -3112,13 +3061,20 @@ async function pollState() {
             state.peerLevels = new Map(snap.peerLevels.map((p) => [p.senderId, p]));
             state.rttMs = Number(snap.rttMs || 0);
             state.packetLossPct = Number(snap.packetLossPct || 0);
+            state.linkStats = snap.linkStats || null;
+            state.serverStats = snap.serverStats || null;
+            state.serverStatsSupported = Boolean(snap.serverStatsSupported);
             state.serverUpdateCurrent = snap.serverUpdateCurrent || "";
             state.serverUpdateLatest = snap.serverUpdateLatest || "";
             state.serverUpdateAvailable = Boolean(snap.serverUpdateAvailable);
             state.serverUpdateInstalled = Boolean(snap.serverUpdateInstalled);
             state.serverUpdateMessage = snap.serverUpdateMessage || "";
             if (els.serverUpdateStatus) {
-                els.serverUpdateStatus.textContent = state.serverUpdateMessage ||
+                const oldServer = state.role === "owner" &&
+                    state.serverUpdateMessage === "Only the server owner can manage updates.";
+                els.serverUpdateStatus.textContent = oldServer
+                    ? t("server.updateOldServer")
+                    : localizeMessage(state.serverUpdateMessage) ||
                     (state.serverUpdateLatest
                         ? t("server.version", { current: state.serverUpdateCurrent, latest: state.serverUpdateLatest })
                         : "");
@@ -3177,15 +3133,7 @@ async function pollState() {
             if (entry.seq > state.lastLogSeq) {
                 state.lastLogSeq = entry.seq;
                 if (entry.kind === "err") state.adminSignature = "";
-                let logText = entry.text;
-                const connMatch = /^Connected to (.+) as (.+)\.$/.exec(logText);
-                const moveMatch = /^Moved to channel: (.+)\.$/.exec(logText);
-                if (connMatch) {
-                    logText = t("log.connected", { server: connMatch[1], nick: connMatch[2] });
-                } else if (moveMatch) {
-                    logText = t("log.movedChannel", { channel: moveMatch[1] });
-                }
-                state.logs.push({ time: fmtTime(), kind: entry.kind, text: logText });
+                state.logs.push({ time: fmtTime(), kind: entry.kind, text: localizeMessage(entry.text) });
                 if (state.logs.length > 200) state.logs.shift();
                 if (state.activeTab === "events") renderBottom();
             }
@@ -3196,8 +3144,8 @@ async function pollState() {
             if (snap.lastError) {
                 state.connecting = false;
                 triggerSfx("alert");
-                els.errorChip.textContent = snap.lastError;
-                els.errorChip.title = snap.lastError;
+                els.errorChip.textContent = localizeMessage(snap.lastError);
+                els.errorChip.title = els.errorChip.textContent;
                 els.errorChip.classList.remove("hidden");
             } else {
                 els.errorChip.classList.add("hidden");

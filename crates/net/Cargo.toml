@@ -19,3 +19,4 @@ serde.workspace = true
 serde_json.workspace = true
 protocol.workspace = true
 thiserror.workspace = true
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }

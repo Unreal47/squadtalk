@@ -23,9 +23,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use client_core::{
     list_audio_devices, run_voice_session, AudioSettings, ClientCommand, ClientConfig, ClientEvent,
-    SfxKind,
+    LinkStats, ProcessMonitor, SfxKind,
 };
-use protocol::{ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerGroup, ServerRole, UserInfo};
+use protocol::{ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerGroup, ServerRole, ServerStats, UserInfo};
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
@@ -205,7 +205,7 @@ fn tray_tooltip(visual: TrayVisual, is_muted: bool, is_deaf: bool) -> String {
         ns("tray.micOn", "ON")
     };
     let audio = if is_deaf {
-        ns("tray.audioDeafened", "DEAFENED")
+        ns("tray.audioDeafened", "SOUND OFF")
     } else {
         ns("tray.audioOn", "ON")
     };
@@ -449,6 +449,9 @@ struct GuiSnapshot {
     peer_levels: Vec<PeerLevelDto>,
     rtt_ms: u32,
     packet_loss_pct: f32,
+    link_stats: Option<LinkStats>,
+    server_stats: Option<ServerStats>,
+    server_stats_supported: bool,
     server_update_current: String,
     server_update_latest: String,
     server_update_available: bool,
@@ -471,6 +474,7 @@ struct ChatSyncDto {
 }
 
 struct AppState {
+    process_monitor: Mutex<ProcessMonitor>,
     p2p_session: Arc<Mutex<Option<client_core::p2p::P2pSessionHandle>>>,
     last_audio: Mutex<AudioSettings>,
     local_mic_test: Arc<Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>>,
@@ -710,6 +714,8 @@ fn connect(
                             let am_admin =
                                 users.iter().any(|u| u.user_id == user_id && u.is_admin);
                             s.connected = true;
+                            s.link_stats = None;
+                            s.server_stats = None;
                             s.server_addr = server_addr.clone();
                             s.server_name = server_name;
                             s.server_info = server_info;
@@ -828,6 +834,19 @@ fn connect(
                     if s.session_id == session_id {
                         s.rtt_ms = rtt_ms;
                         s.packet_loss_pct = packet_loss_pct;
+                    }
+                }
+                ClientEvent::Stats { link, server_supported } => {
+                    let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.session_id == session_id {
+                        s.link_stats = Some(link);
+                        s.server_stats_supported = server_supported;
+                    }
+                }
+                ClientEvent::ServerStats(stats) => {
+                    let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
+                    if s.session_id == session_id {
+                        s.server_stats = Some(stats);
                     }
                 }
                 ClientEvent::AdminConfirmed {
@@ -1200,21 +1219,6 @@ fn set_channel_groups(room_id: u16, group_ids: Vec<String>, state: State<'_, App
 }
 
 #[tauri::command]
-fn edit_chat(message_id: u64, text: String, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::EditChat { message_id, text })
-}
-
-#[tauri::command]
-fn delete_chat(message_id: u64, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::DeleteChat { message_id })
-}
-
-#[tauri::command]
-fn react_chat(message_id: u64, emoji: String, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::ReactChat { message_id, emoji })
-}
-
-#[tauri::command]
 fn rotate_admin_token(state: State<'_, AppState>) -> Result<(), String> {
     send_cmd(&state, ClientCommand::RotateAdminToken)
 }
@@ -1238,6 +1242,33 @@ fn set_mute(muted: bool, app: AppHandle, state: State<'_, AppState>) -> Result<(
     };
     update_tray_visual(&app, &state.tray_visual, visual);
     send_cmd(&state, ClientCommand::SetMute(muted))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProcessUsageDto {
+    cpu_pct: Option<f32>,
+    memory_bytes: u64,
+}
+
+/// Polled by the performance panel while it is open; connection and server
+/// numbers arrive later through the snapshot.
+#[tauri::command]
+async fn request_performance(
+    include_server: bool,
+    state: State<'_, AppState>,
+) -> Result<ProcessUsageDto, String> {
+    // Not being connected is fine: the local process is still measured.
+    let _ = send_cmd(&state, ClientCommand::RequestStats { include_server });
+    let usage = state
+        .process_monitor
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .sample();
+    Ok(ProcessUsageDto {
+        cpu_pct: usage.cpu_pct,
+        memory_bytes: usage.memory_bytes,
+    })
 }
 
 #[tauri::command]
@@ -1919,6 +1950,7 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
 
     tauri::Builder::default()
         .manage(AppState {
+            process_monitor: Mutex::new(ProcessMonitor::new(true)),
             p2p_session: Arc::new(Mutex::new(None)),
             last_audio: Mutex::new(AudioSettings::default()),
             local_mic_test: Arc::new(Mutex::new(None)),
@@ -2042,11 +2074,9 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             delete_group,
             set_user_groups,
             set_channel_groups,
-            edit_chat,
-            delete_chat,
-            react_chat,
             rotate_admin_token,
             check_server_update,
+            request_performance,
             apply_server_update,
             set_mute,
             set_deafen,

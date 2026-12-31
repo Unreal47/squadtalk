@@ -1,6 +1,6 @@
 pub mod p2p;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -11,10 +11,11 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 use dsp_audio::{
     FrameMixer, JitterBuffer, JitterPop, OpusDecoder, OpusEncoder, SpeechGuard, SpeechGuardConfig,};
+pub use net::stats::{LinkStats, ProcessMonitor, ProcessUsage};
 use nnnoiseless::DenoiseState;
 use protocol::{
     ChannelInfo, ChatMessage, ChatScope, ClientControlMsg, PacketHeader, PacketType,
-    ServerControlMsg, ServerGroup, UserInfo, FRAME_SAMPLES, MAX_UDP_PACKET, SAMPLE_RATE,
+    ServerControlMsg, ServerGroup, ServerStats, UserInfo, FRAME_SAMPLES, MAX_UDP_PACKET, SAMPLE_RATE,
 };
 use tokio::sync::mpsc;
 
@@ -427,20 +428,13 @@ pub enum ClientCommand {
         image_data_url: Option<String>,
         image_name: Option<String>,
     },
-    EditChat {
-        message_id: u64,
-        text: String,
-    },
-    DeleteChat {
-        message_id: u64,
-    },
-    ReactChat {
-        message_id: u64,
-        emoji: String,
-    },
     PokeUser {
         target_user_id: u32,
         message: String,
+    },
+    RequestStats {
+        /// Ask the server for its counters too (Owner/Administrator only).
+        include_server: bool,
     },
 }
 
@@ -496,6 +490,12 @@ pub enum ClientEvent {
         rtt_ms: u32,
         packet_loss_pct: f32,
     },
+    Stats {
+        link: LinkStats,
+        /// `false` for servers that predate the performance panel.
+        server_supported: bool,
+    },
+    ServerStats(ServerStats),
     AdminConfirmed {
         expires_at_ms: u64,
         operation: String,
@@ -511,6 +511,40 @@ pub enum ClientEvent {
     Disconnected {
         reason: String,
     },
+}
+
+/// Server state as last received, updated by `StateDelta` messages.
+#[derive(Default)]
+struct StateCache {
+    channels: Vec<ChannelInfo>,
+    users: BTreeMap<u32, UserInfo>,
+    groups: Vec<ServerGroup>,
+}
+
+impl StateCache {
+    fn new(channels: Vec<ChannelInfo>, users: Vec<UserInfo>, groups: Vec<ServerGroup>) -> Self {
+        let users = users.into_iter().map(|user| (user.user_id, user)).collect();
+        Self { channels, users, groups }
+    }
+
+    fn apply(
+        &mut self,
+        users: Vec<UserInfo>,
+        removed_user_ids: Vec<u32>,
+        channels: Option<Vec<ChannelInfo>>,
+        groups: Option<Vec<ServerGroup>>,
+    ) {
+        for id in removed_user_ids {
+            self.users.remove(&id);
+        }
+        self.users.extend(users.into_iter().map(|user| (user.user_id, user)));
+        if let Some(channels) = channels {
+            self.channels = channels;
+        }
+        if let Some(groups) = groups {
+            self.groups = groups;
+        }
+    }
 }
 
 struct PeerAudioState {
@@ -941,6 +975,7 @@ pub async fn run_voice_session(
             muted,
             deafened,
             password: cfg.server_password.clone(),
+            supports_delta: true,
         },
     )
     .await?;
@@ -952,7 +987,9 @@ pub async fn run_voice_session(
     .await
     .context("Timed out waiting for server response.")??;
 
-    let (my_user_id, my_nick, mut current_room) = match welcome {
+    let connected_at = Instant::now();
+    // Kept so that `StateDelta` can be applied and reported as a full state.
+    let (my_user_id, my_nick, mut current_room, server_has_stats, mut state_cache) = match welcome {
         ServerControlMsg::Welcome {
             user_id,
             identity_id,
@@ -966,7 +1003,9 @@ pub async fn run_voice_session(
             groups,
             server_history,
             channel_history,
+            supports_stats,
         } => {
+            let state_cache = StateCache::new(channels.clone(), users.clone(), groups.clone());
             let _ = event_tx.send(ClientEvent::Connected {
                 server_addr: cfg.server_addr.clone(),
                 server_name,
@@ -983,7 +1022,7 @@ pub async fn run_voice_session(
                 server_history,
                 channel_history,
             });
-            (user_id, nick, room_id)
+            (user_id, nick, room_id, supports_stats, state_cache)
         }
         ServerControlMsg::Error { message } => bail!("{message}"),
         other => bail!("Unexpected server welcome response: {other:?}"),
@@ -1103,6 +1142,15 @@ pub async fn run_voice_session(
                     }
                     ClientCommand::RotateAdminToken => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::RotateAdminToken);
+                    }
+                    ClientCommand::RequestStats { include_server } => {
+                        let _ = event_tx.send(ClientEvent::Stats {
+                            link: LinkStats::from_connection(&conn, connected_at.elapsed()),
+                            server_supported: server_has_stats,
+                        });
+                        if include_server && server_has_stats {
+                            let _ = out_ctrl_tx.send(ClientControlMsg::GetServerStats);
+                        }
                     }
                     ClientCommand::CheckServerUpdate => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::CheckServerUpdate);
@@ -1286,15 +1334,6 @@ pub async fn run_voice_session(
                             scope, text, image_data_url, image_name,
                         });
                     }
-                    ClientCommand::EditChat { message_id, text } => {
-                        let _ = out_ctrl_tx.send(ClientControlMsg::EditChat { message_id, text });
-                    }
-                    ClientCommand::DeleteChat { message_id } => {
-                        let _ = out_ctrl_tx.send(ClientControlMsg::DeleteChat { message_id });
-                    }
-                    ClientCommand::ReactChat { message_id, emoji } => {
-                        let _ = out_ctrl_tx.send(ClientControlMsg::ReactChat { message_id, emoji });
-                    }
                     ClientCommand::PokeUser { target_user_id, message } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::PokeUser {
                             target_user_id, message,
@@ -1311,6 +1350,9 @@ pub async fn run_voice_session(
                     ServerControlMsg::AuthChallenge { .. } | ServerControlMsg::Welcome { .. } => {}
                     ServerControlMsg::Poked { from_user_id, from_nick, message } => {
                         let _ = event_tx.send(ClientEvent::Poked { from_user_id, from_nick, message });
+                    }
+                    ServerControlMsg::ServerStats { stats } => {
+                        let _ = event_tx.send(ClientEvent::ServerStats(stats));
                     }
                     ServerControlMsg::Pong { nonce, sent_at_ms } => {
                         let now_ms = SystemTime::now()
@@ -1344,6 +1386,14 @@ pub async fn run_voice_session(
                     }
                     ServerControlMsg::StateUpdated { channels, users, groups } => {
                         let _ = event_tx.send(ClientEvent::StateUpdated { channels, users, groups });
+                    }
+                    ServerControlMsg::StateDelta { users, removed_user_ids, channels, groups } => {
+                        state_cache.apply(users, removed_user_ids, channels, groups);
+                        let _ = event_tx.send(ClientEvent::StateUpdated {
+                            channels: state_cache.channels.clone(),
+                            users: state_cache.users.values().cloned().collect(),
+                            groups: state_cache.groups.clone(),
+                        });
                     }
                     ServerControlMsg::ChannelInviteCreated { invite } => {
                         let _ = event_tx.send(ClientEvent::Notice(format!(

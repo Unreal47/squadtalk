@@ -312,6 +312,63 @@ html, body {
     color: var(--accent);
 }
 
+/* ===== Performance panel ===== */
+#perf-btn[aria-pressed="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+}
+
+.perf-panel {
+    position: fixed;
+    right: 12px;
+    top: 128px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    width: 370px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 170px);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.perf-panel.hidden {
+    display: none;
+}
+
+.perf-body {
+    overflow-y: auto;
+    padding: 4px 12px 10px;
+    font-size: 12px;
+}
+
+.perf-body h4 {
+    margin: 8px 0 4px;
+    color: var(--accent);
+    font-size: 12px;
+}
+
+.perf-body p {
+    margin: 4px 0;
+    color: var(--text-dim);
+}
+
+.perf-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 0;
+    color: var(--text-dim);
+}
+
+.perf-row strong {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 /* ===== Workspace ===== */
 .workspace {
     display: flex;
@@ -734,11 +791,6 @@ html, body {
     line-height: 1.4;
 }
 
-.chat-edited {
-    color: var(--text-dim);
-    font-size: 10.5px;
-}
-
 .chat-deleted {
     color: var(--text-dim);
     font-style: italic;
@@ -1148,17 +1200,6 @@ html, body {
     display: flex;
     flex-direction: column;
     gap: 12px;
-}
-
-.chat-actions {
-    display: flex;
-    gap: 10px;
-    margin-top: 4px;
-}
-
-.chat-reactions {
-    margin-top: 4px;
-    font-size: 12px;
 }
 
 .admin-role-list {

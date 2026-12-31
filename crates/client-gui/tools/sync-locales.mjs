@@ -28,6 +28,17 @@ if (!locales.en) {
     process.exit(1);
 }
 
+// Server notices and errors arrive as plain text in the server's language; embed the
+// server templates so the client can recognise them and show them in its own language.
+const serverLocalesDir = path.join(here, "..", "..", "server", "locales");
+for (const [code, dict] of Object.entries(locales)) {
+    const file = path.join(serverLocalesDir, `${code}.json`);
+    if (!fs.existsSync(file)) continue;
+    for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")))) {
+        if (/^(notice|reason|err)\./.test(k)) dict[`msg.server.${k}`] = v;
+    }
+}
+
 const placeholders = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
 let problems = 0;
 const enKeys = Object.keys(locales.en).filter((k) => k !== "_meta");

@@ -51,7 +51,6 @@
   "err.permission_denied": "You do not have permission for this action.",
   "err.move_target_denied": "The user is not allowed to join this channel.",
   "err.default_channel_denied": "You cannot connect because you do not have access to the default channel.",
-  "err.message_action_denied": "Message not found or action not permitted.",
   "err.group_invalid": "Invalid group, assignment or insufficient permission.",
   "err.group_limit": "The server group limit has been reached.",
   "err.group_delegate": "You cannot delegate these permissions to this user or group.",

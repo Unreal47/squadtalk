@@ -290,6 +290,25 @@ pub struct ChatReaction {
     pub emoji: String,
 }
 
+/// Server performance snapshot. Voice counters grow since server start.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerStats {
+    pub uptime_ms: u64,
+    pub cpu_pct: Option<f32>,
+    pub memory_bytes: u64,
+    pub clients: u32,
+    pub channels: u32,
+    pub voice_in_packets: u64,
+    pub voice_in_bytes: u64,
+    pub voice_out_packets: u64,
+    pub voice_out_bytes: u64,
+    pub voice_rate_limited: u64,
+    pub voice_send_errors: u64,
+    pub avg_rtt_ms: u32,
+    pub max_rtt_ms: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClientControlMsg {
@@ -302,6 +321,9 @@ pub enum ClientControlMsg {
         deafened: bool,
         #[serde(default)]
         password: Option<String>,
+        /// The client understands `ServerControlMsg::StateDelta`.
+        #[serde(default)]
+        supports_delta: bool,
     },
     #[serde(rename_all = "camelCase")]
     ClaimAdmin {
@@ -330,6 +352,8 @@ pub enum ClientControlMsg {
         group_ids: Vec<String>,
     },
     RotateAdminToken,
+    /// Only send when `Welcome::supports_stats` is set; older servers drop unknown messages.
+    GetServerStats,
     CheckServerUpdate,
     ApplyServerUpdate,
     #[serde(rename_all = "camelCase")]
@@ -480,6 +504,11 @@ pub enum ServerControlMsg {
         server_info: String,
         #[serde(default)]
         max_clients: u32,
+        #[serde(default)]
+        supports_stats: bool,
+    },
+    ServerStats {
+        stats: ServerStats,
     },
     #[serde(rename_all = "camelCase")]
     StateUpdated {
@@ -487,6 +516,15 @@ pub enum ServerControlMsg {
         users: Vec<UserInfo>,
         #[serde(default)]
         groups: Vec<ServerGroup>,
+    },
+    /// Changes since the previous state; `None` means unchanged. Sent only to
+    /// clients that set `Hello::supports_delta`.
+    #[serde(rename_all = "camelCase")]
+    StateDelta {
+        users: Vec<UserInfo>,
+        removed_user_ids: Vec<u32>,
+        channels: Option<Vec<ChannelInfo>>,
+        groups: Option<Vec<ServerGroup>>,
     },
     ChannelInviteCreated {
         invite: ChannelInvite,

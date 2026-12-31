@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -8,10 +9,12 @@ pub mod i18n;
 pub mod update;
 #[cfg(test)]
 mod tests;
+mod sync;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use bytes::Bytes;
+use net::stats::ProcessMonitor;
 use protocol::{
     ChannelInfo, ChatMessage, ChatScope, ClientControlMsg, PacketType, ServerControlMsg, UserInfo,
     MAX_CHANNEL_DESC_LEN, MAX_CHANNEL_NAME_LEN, MAX_CHAT_TEXT_LEN, MAX_IMAGE_DIMENSION,
@@ -19,7 +22,7 @@ use protocol::{
     ServerRole,
     ChannelPermissions,
     AdminAuditEntry,
-    ChatReaction, GroupPermission, ServerGroup,
+    GroupPermission, ServerGroup, ServerStats,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, Notify};
@@ -28,9 +31,12 @@ const DEFAULT_ROOM_ID: u16 = 1;
 const MAX_HISTORY: usize = 50;
 const MAX_LOGS: usize = 200;
 const MAX_CHANNELS: usize = 64;
-const MAX_TOTAL_CONNS: usize = 200;
-const MAX_CONNS_PER_IP: usize = 5;
-const CLIENT_OUTBOUND_QUEUE: usize = 64;
+const MAX_CLIENTS: usize = 500;
+/// Leaves room for handshakes that are still authenticating.
+const MAX_TOTAL_CONNS: usize = MAX_CLIENTS + 32;
+const DEFAULT_MAX_CONNS_PER_IP: usize = 5;
+/// Large enough for the join/leave notices of a burst on a full server.
+const CLIENT_OUTBOUND_QUEUE: usize = 512;
 const MAX_AUTH_FAILS_PER_MIN: u32 = 5;
 
 const CHANNELS_FILE: &str = "channels.json";
@@ -59,7 +65,7 @@ fn default_server_name() -> String {
 }
 
 fn default_max_clients() -> u32 {
-    32
+    MAX_CLIENTS as u32
 }
 
 fn load_or_create_server_meta(path: &std::path::Path) -> ServerMetaFile {
@@ -344,6 +350,8 @@ struct ClientHandle {
     admin_confirmed_until_ms: u64,
     conn: quinn::Connection,
     ctrl_tx: mpsc::Sender<ServerControlMsg>,
+    supports_delta: bool,
+    view: sync::SentView,
 }
 
 impl ClientHandle {
@@ -419,7 +427,26 @@ impl RateWindow {
     }
 }
 
+#[derive(Default)]
+struct VoiceCounters {
+    in_packets: AtomicU64,
+    in_bytes: AtomicU64,
+    out_packets: AtomicU64,
+    out_bytes: AtomicU64,
+    rate_limited: AtomicU64,
+    send_errors: AtomicU64,
+}
+
+impl VoiceCounters {
+    fn add(counter: &AtomicU64, value: u64) {
+        counter.fetch_add(value, Ordering::Relaxed);
+    }
+}
+
 struct ServerState {
+    voice: Arc<VoiceCounters>,
+    monitor: ProcessMonitor,
+    started_at: Instant,
     running: bool,
     print_stdout: bool,
     tr: Arc<i18n::Translator>,
@@ -443,6 +470,8 @@ struct ServerState {
     auth_failures: HashMap<IpAddr, (u32, Instant)>,
     channels: BTreeMap<u16, ChannelRecord>,
     clients: HashMap<u32, ClientHandle>,
+    published: sync::Published,
+    state_changed: Arc<Notify>,
     server_history: VecDeque<ChatMessage>,
     logs: VecDeque<ServerLogEntry>,
     audit_logs: VecDeque<AdminAuditEntry>,
@@ -620,6 +649,39 @@ impl ServerState {
         }
     }
 
+    /// `max_clients` from `server_info.json`, where 0 means the hard limit.
+    fn client_limit(&self) -> usize {
+        match self.max_clients as usize {
+            0 => MAX_CLIENTS,
+            limit => limit.min(MAX_CLIENTS),
+        }
+    }
+
+    fn stats(&mut self) -> ServerStats {
+        let usage = self.monitor.sample();
+        let rtts: Vec<u64> = self
+            .clients
+            .values()
+            .map(|c| c.conn.rtt().as_millis() as u64)
+            .collect();
+        let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        ServerStats {
+            uptime_ms: self.started_at.elapsed().as_millis() as u64,
+            cpu_pct: usage.cpu_pct,
+            memory_bytes: usage.memory_bytes,
+            clients: self.clients.len() as u32,
+            channels: self.channels.len() as u32,
+            voice_in_packets: read(&self.voice.in_packets),
+            voice_in_bytes: read(&self.voice.in_bytes),
+            voice_out_packets: read(&self.voice.out_packets),
+            voice_out_bytes: read(&self.voice.out_bytes),
+            voice_rate_limited: read(&self.voice.rate_limited),
+            voice_send_errors: read(&self.voice.send_errors),
+            avg_rtt_ms: (rtts.iter().sum::<u64>() / rtts.len().max(1) as u64) as u32,
+            max_rtt_ms: rtts.iter().copied().max().unwrap_or(0) as u32,
+        }
+    }
+
     fn role(&self, user_id: u32) -> ServerRole {
         self.clients
             .get(&user_id)
@@ -653,31 +715,9 @@ impl ServerState {
         self.can_access_channel(viewer, room_id)
     }
 
-    fn snapshot_lists(&self, viewer: &ClientHandle) -> (Vec<ChannelInfo>, Vec<UserInfo>) {
-        let channels = self.channels.values().map(ChannelRecord::to_info).collect();
-        let mut users: Vec<UserInfo> = self.clients.values()
-            .filter(|client| client.user_id == viewer.user_id || self.can_view_channel_members(viewer, client.room_id))
-            .map(|client| {
-                let mut info = client.to_info();
-                info.groups = self.groups.groups_for(&client.identity_id, client.role);
-                info.effective_permissions = self.groups.permissions_for(&client.identity_id, client.role).into_iter().collect();
-                info.effective_permissions.sort();
-                info
-            })
-            .collect();
-        users.sort_by_key(|u| u.user_id);
-        (channels, users)
-    }
-
+    /// Schedules an update; see [`sync`].
     fn broadcast_state(&self) {
-        for c in self.clients.values() {
-            let (channels, users) = self.snapshot_lists(c);
-            c.send_or_drop(ServerControlMsg::StateUpdated {
-                channels,
-                users,
-                groups: self.groups.groups.values().cloned().collect(),
-            });
-        }
+        self.state_changed.notify_one();
     }
 
     fn broadcast_channel_move(&self, room_id: u16, target_user_id: u32, text: String) {
@@ -878,28 +918,6 @@ fn sanitize_str(input: &str, max_chars: usize) -> String {
         .collect()
 }
 
-fn apply_chat_reaction(message: &mut ChatMessage, user_id: u32, emoji: &str) {
-    if let Some(reaction) = message
-        .reactions
-        .iter_mut()
-        .find(|reaction| reaction.user_id == user_id && reaction.emoji == emoji)
-    {
-        reaction.emoji.clear();
-    } else if let Some(reaction) = message
-        .reactions
-        .iter_mut()
-        .find(|reaction| reaction.user_id == user_id)
-    {
-        reaction.emoji = emoji.to_string();
-    } else {
-        message.reactions.push(ChatReaction {
-            user_id,
-            emoji: emoji.to_string(),
-        });
-    }
-    message.reactions.retain(|reaction| !reaction.emoji.is_empty());
-}
-
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -997,7 +1015,8 @@ async fn handle_client(
             muted,
             deafened,
             password,
-        })) => (nick, public_key_hex, signature_hex, muted, deafened, password),
+            supports_delta,
+        })) => (nick, public_key_hex, signature_hex, muted, deafened, password, supports_delta),
                 _ => {
             conn.close(2u32.into(), b"expected hello");
             return;
@@ -1012,7 +1031,7 @@ async fn handle_client(
                 return;
             }
         }
-        if st.max_clients > 0 && st.clients.len() >= st.max_clients as usize {
+        if st.clients.len() >= st.client_limit() {
             conn.close(4u32.into(), b"server full");
             return;
         }
@@ -1111,6 +1130,8 @@ async fn handle_client(
                 admin_confirmed_until_ms: 0,
                 conn: conn.clone(),
                 ctrl_tx: ctrl_tx.clone(),
+                supports_delta: hello.6,
+                view: sync::SentView::default(),
             },
         );
 
@@ -1120,7 +1141,8 @@ async fn handle_client(
             st.clients.remove(&uid);
             return None;
         }
-        let (channels, users) = st.snapshot_lists(viewer);
+        let (channels, users, groups) = st.first_view(uid);
+        let viewer = st.clients.get(&uid).expect("new client is present");
         let server_history: Vec<ChatMessage> = st.server_history.iter()
             .map(|chat| st.chat_for_viewer(viewer, chat))
             .collect();
@@ -1136,11 +1158,12 @@ async fn handle_client(
             nick: clean_nick.clone(),
             server_name: st.server_name.clone(),
             server_info: st.server_info.clone(),
-            max_clients: st.max_clients,
+            max_clients: st.client_limit() as u32,
+            supports_stats: true,
             room_id: DEFAULT_ROOM_ID,
             channels,
             users,
-            groups: st.groups.groups.values().cloned().collect(),
+            groups,
             server_history,
             channel_history,
         };
@@ -1164,7 +1187,10 @@ async fn handle_client(
     let dgram_task = tokio::spawn(async move {
         let mut out = [0u8; MAX_UDP_PACKET];
         let mut voice_rl = RateWindow::new(75, Duration::from_secs(1));
+        let voice = Arc::clone(&lock_state(&dgram_state).voice);
         while let Ok(data) = dgram_conn.read_datagram().await {
+            VoiceCounters::add(&voice.in_packets, 1);
+            VoiceCounters::add(&voice.in_bytes, data.len() as u64);
             let count = voice_rl.check();
             if count > 300 {
                 lock_state(&dgram_state).log(dgram_tr.tf(
@@ -1178,6 +1204,7 @@ async fn handle_client(
                 break;
             }
             if count > 75 {
+                VoiceCounters::add(&voice.rate_limited, 1);
                 continue;
             }
 
@@ -1220,7 +1247,12 @@ async fn handle_client(
             };
             let pkt = Bytes::copy_from_slice(&out[..len]);
             for target in targets {
-                let _ = target.send_datagram(pkt.clone());
+                if target.send_datagram(pkt.clone()).is_ok() {
+                    VoiceCounters::add(&voice.out_packets, 1);
+                    VoiceCounters::add(&voice.out_bytes, pkt.len() as u64);
+                } else {
+                    VoiceCounters::add(&voice.send_errors, 1);
+                }
             }
         }
     });
@@ -1329,6 +1361,17 @@ async fn handle_client(
                 let _ = ctrl_tx.try_send(ServerControlMsg::Notice {
                     text: format!("New admin token: {new_token}"),
                 });
+            }
+            ClientControlMsg::GetServerStats => {
+                let mut st = lock_state(&state);
+                if st.role(user_id) < ServerRole::Administrator {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: tr.t("err.admin_role"),
+                    });
+                    continue;
+                }
+                let stats = st.stats();
+                let _ = ctrl_tx.try_send(ServerControlMsg::ServerStats { stats });
             }
             ClientControlMsg::CheckServerUpdate => {
                 let is_owner = lock_state(&state).role(user_id) == ServerRole::Owner;
@@ -2282,114 +2325,10 @@ async fn handle_client(
                     ));
                 }
             }
-            ClientControlMsg::EditChat { message_id, text } => {
-                let clean_text = sanitize_str(&text, MAX_CHAT_TEXT_LEN);
-                if clean_text.is_empty() {
-                    continue;
-                }
-                let mut st = lock_state(&state);
-                let mut updated = None;
-                let can_edit_others = st.has_permission(user_id, GroupPermission::EditOthersMessages);
-                let can_edit_own = st.has_permission(user_id, GroupPermission::EditOwnMessages);
-                let current_room = st.clients.get(&user_id).map(|client| client.room_id);
-                if let Some(message) = st.server_history.iter_mut().find(|message| {
-                    message.id == message_id
-                        && ((message.sender_id == user_id && can_edit_own) || can_edit_others)
-                }) {
-                    message.text = clean_text.clone();
-                    message.edited = true;
-                    updated = Some(message.clone());
-                }
-                if updated.is_none() {
-                    if let Some(channel) = current_room.and_then(|id| st.channels.get_mut(&id)) {
-                        if let Some(message) = channel.history.iter_mut().find(|message| {
-                            message.id == message_id
-                                && ((message.sender_id == user_id && can_edit_own) || can_edit_others)
-                        }) {
-                            message.text = clean_text.clone();
-                            message.edited = true;
-                            updated = Some(message.clone());
-                        }
-                    }
-                }
-                if let Some(chat) = updated {
-                    let notice = format!("{} edited a message", assigned_nick);
-                    if chat.scope == ChatScope::Server {
-                        st.broadcast_notice(notice);
-                    } else {
-                        st.broadcast_channel_move(chat.room_id, user_id, notice);
-                    }
-                    st.broadcast_chat(&chat);
-                } else {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.message_action_denied") });
-                }
-            }
-            ClientControlMsg::DeleteChat { message_id } => {
-                let mut st = lock_state(&state);
-                let mut updated = None;
-                let can_delete_others = st.has_permission(user_id, GroupPermission::DeleteOthersMessages);
-                let can_delete_own = st.has_permission(user_id, GroupPermission::DeleteOwnMessages);
-                let current_room = st.clients.get(&user_id).map(|client| client.room_id);
-                if let Some(message) = st.server_history.iter_mut().find(|message| {
-                    message.id == message_id
-                        && ((message.sender_id == user_id && can_delete_own) || can_delete_others)
-                }) {
-                    message.deleted = true;
-                    message.text.clear();
-                    message.image_data_url = None;
-                    message.image_name = None;
-                    updated = Some(message.clone());
-                }
-                if updated.is_none() {
-                    if let Some(channel) = current_room.and_then(|id| st.channels.get_mut(&id)) {
-                        if let Some(message) = channel.history.iter_mut().find(|message| {
-                            message.id == message_id
-                                && ((message.sender_id == user_id && can_delete_own) || can_delete_others)
-                        }) {
-                            message.deleted = true;
-                            message.text.clear();
-                            message.image_data_url = None;
-                            message.image_name = None;
-                            updated = Some(message.clone());
-                        }
-                    }
-                }
-                if let Some(chat) = updated {
-                    st.broadcast_chat(&chat);
-                } else {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.message_action_denied") });
-                }
-            }
-            ClientControlMsg::ReactChat { message_id, emoji } => {
-                let emoji = sanitize_str(&emoji, 16);
-                if emoji.is_empty() {
-                    continue;
-                }
-                let mut st = lock_state(&state);
-                if !st.has_permission(user_id, GroupPermission::ReactChat) {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.permission_denied") });
-                    continue;
-                }
-                let mut updated = None;
-                let current_room = st.clients.get(&user_id).map(|client| client.room_id);
-                if let Some(message) = st.server_history.iter_mut().find(|message| message.id == message_id) {
-                    apply_chat_reaction(message, user_id, &emoji);
-                    updated = Some(message.clone());
-                }
-                if updated.is_none() {
-                    if let Some(channel) = current_room.and_then(|id| st.channels.get_mut(&id)) {
-                        if let Some(message) = channel.history.iter_mut().find(|message| message.id == message_id) {
-                            apply_chat_reaction(message, user_id, &emoji);
-                            updated = Some(message.clone());
-                        }
-                    }
-                }
-                if let Some(chat) = updated {
-                    st.broadcast_chat(&chat);
-                } else {
-                    let _ = ctrl_tx.try_send(ServerControlMsg::Error { message: tr.t("err.message_action_denied") });
-                }
-            }
+            // Removed features. Still accepted and ignored so older clients are not disconnected.
+            ClientControlMsg::EditChat { .. }
+            | ClientControlMsg::DeleteChat { .. }
+            | ClientControlMsg::ReactChat { .. } => {}
             ClientControlMsg::SetStatus { muted, deafened } => {
                 let mut st = lock_state(&state);
                 if let Some(client) = st.clients.get_mut(&user_id) {
@@ -2572,6 +2511,9 @@ impl ServerHandle {
         let audit_logs = load_admin_audit(&audit_path);
 
         let state = Arc::new(Mutex::new(ServerState {
+            voice: Arc::default(),
+            monitor: ProcessMonitor::new(false),
+            started_at: Instant::now(),
             running: true,
             print_stdout: opts.print_stdout,
             tr: Arc::clone(&tr),
@@ -2595,6 +2537,8 @@ impl ServerHandle {
             auth_failures: HashMap::new(),
             channels,
             clients: HashMap::new(),
+            published: sync::Published::default(),
+            state_changed: Arc::default(),
             server_history: VecDeque::new(),
             logs: VecDeque::new(),
             audit_logs,
@@ -2603,6 +2547,12 @@ impl ServerHandle {
             bans_path,
             audit_path,
         }));
+
+        // Raised only for NAT-heavy networks or load tests from one machine.
+        let max_conns_per_ip = std::env::var("SQUADTALK_MAX_CONNS_PER_IP")
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(DEFAULT_MAX_CONNS_PER_IP);
 
         {
             let mut st = lock_state(&state);
@@ -2614,6 +2564,9 @@ impl ServerHandle {
         let accept_endpoint = endpoint.clone();
         let accept_state = Arc::clone(&state);
         let accept_shutdown = Arc::clone(&shutdown);
+
+        let state_changed = Arc::clone(&lock_state(&state).state_changed);
+        let publisher = tokio::spawn(sync::run_publisher(Arc::clone(&state), state_changed));
 
         tokio::spawn(async move {
             loop {
@@ -2638,7 +2591,7 @@ impl ServerHandle {
                             if !st.running
                                 || st.bans.ips.contains(&remote_ip)
                                 || st.total_conns >= MAX_TOTAL_CONNS
-                                || ip_count >= MAX_CONNS_PER_IP
+                                || ip_count >= max_conns_per_ip
                             {
                                 false
                             } else {
@@ -2662,6 +2615,7 @@ impl ServerHandle {
                     }
                 }
             }
+            publisher.abort();
             lock_state(&accept_state).running = false;
         });
 

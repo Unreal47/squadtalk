@@ -51,7 +51,6 @@
   "err.permission_denied": "Nie masz uprawnień do tej operacji.",
   "err.move_target_denied": "Użytkownik nie ma dostępu do tego kanału.",
   "err.default_channel_denied": "Nie możesz się połączyć, ponieważ nie masz dostępu do kanału domyślnego.",
-  "err.message_action_denied": "Nie znaleziono wiadomości lub brak uprawnień do tej operacji.",
   "err.group_invalid": "Nieprawidłowa grupa, przypisanie lub brak uprawnień.",
   "err.group_limit": "Osiągnięto limit grup serwera.",
   "err.group_delegate": "Nie możesz nadać tych uprawnień tej osobie lub grupie.",

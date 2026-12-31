@@ -1,4 +1,5 @@
 pub mod e2ee;
+pub mod stats;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};

@@ -89,6 +89,12 @@
                     </svg>
                     <span data-i18n="sb.title">Soundboard</span>
                 </button>
+                <button id="perf-btn" class="toggle-btn" type="button" data-i18n-title="perf.buttonTitle" title="Pokaż lub ukryj panel wydajności klienta i serwera" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 12h4l3-8 4 16 3-8h4" />
+                    </svg>
+                    <span data-i18n="perf.button">Wydajność</span>
+                </button>
                 <button id="settings-btn" class="toggle-btn" type="button" data-i18n-title="topbar.settingsTitle" title="Ustawienia audio, wyglądu i języka">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="3" />
@@ -103,6 +109,14 @@
             <span class="fav-label" data-i18n="favorites.label">Ulubione</span>
             <div id="fav-list" class="fav-list"></div>
         </div>
+
+        <aside id="perf-panel" class="perf-panel hidden" aria-labelledby="perf-title">
+            <div class="pane-header">
+                <span id="perf-title" data-i18n="perf.title">Wydajność</span>
+                <button id="perf-close-btn" class="mini-header-btn" type="button" data-i18n="perf.close">Zamknij</button>
+            </div>
+            <div id="perf-body" class="perf-body"></div>
+        </aside>
 
         <main class="workspace">
             <aside id="tree-pane" class="pane tree-pane">
@@ -781,6 +795,7 @@
     <script src="i18n.js"></script>
     <script src="theme.js"></script>
     <script src="app.js"></script>
+    <script src="perf.js"></script>
     <script src="version.js"></script>
 </body>
 </html>
