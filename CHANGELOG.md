@@ -4,6 +4,10 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.61] - 2026-12-31
+- Fixed the performance panel overstating memory use on Windows; it now matches Task Manager.
+- Fixed ping and incoming voice loss always showing 0; voice loss is now counted per speaker.
+
 ## [0.5.6] - 2026-12-31
 - **Up to 500 concurrent users:**
   - Clients now receive only what changed, which greatly reduces traffic on busy servers.
