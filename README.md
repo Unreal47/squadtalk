@@ -17,7 +17,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 ## What's New in v0.5.0
 
 * **Roles and channel permissions:** Owner, Administrator, Moderator and User roles with channel-level join, speak, chat and moderation permissions.
-* **Server administration:** Owner-only role changes, token rotation, audit logs and confirmation of critical administrative actions.
+* **Server administration:** Owner-only role changes, token rotation and audit logs.
 * **Channel management:** Create categories and subchannels, edit channel settings, and set passwords and limits.
 * **Moderation:** Kick, ban, timeout, warning, server mute and server deafen actions.
 * **Chat:** Searchable server and channel history.
@@ -37,13 +37,27 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 ## Getting Started
 
 1. **Host a dedicated server:** You need a **SquadTalk server** hosted on **Windows or Linux**. Grab the server binary from **Releases** (or build it from source with `cargo build --release -p server`) and run it on a reachable machine.
-2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.3`).
+2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.5`).
 3. **Configure audio:** Launch **SquadTalk**, pick your input/output devices in **Settings → Audio**, and verify mute/deafen controls.
 4. **Join a room:** Connect using a relay room code or create/join an end-to-end-encrypted P2P room with an invite code.
 
 > **Status & Notes:**
 > * Security posture depends on your deployment — always verify SHA-256 checksums from official releases and run trusted relay endpoints.
 > * Disconnect from the current dedicated-server or P2P session before connecting in the other mode.
+
+### Server owner
+
+Connect to the server and enter the administrator token shown in the server GUI or stored in `admin_token.txt`. The server saves the owner role against the client's verified identity, so subsequent connections and owner actions do not require the token. Keep the client's `identity.key` private and backed up; losing it creates a new identity. The token can still grant owner access to other identities, so keep it secret and rotate it if necessary. Token-free owner actions require an updated server and client.
+
+Channels remain visible to everyone, but their member lists and counts are hidden from users without channel access. Server-wide chat remains public. Update both the server and client for this behavior.
+
+### Groups and permissions
+
+The administration panel lets users with the group-management permission create groups, configure their permissions, and assign multiple groups to connected users. Assignments are saved by client identity in the server's `groups.json`. A user with no assigned group or built-in role receives the editable Guest group's permissions; assigning a group replaces Guest, and removing all groups restores it. Assigned groups' permissions are combined. Existing Moderator, Administrator and Owner roles keep their built-in permissions; Owner alone manages built-in roles, the owner token and server updates.
+
+A group manager may only create, edit, or assign groups strictly below their own effective permissions, and may not alter their own permissions or those of an equal or more privileged user. Owner is exempt. To delete a group, first remove its user assignments and channel access; users must be connected to change their assignments in the panel.
+
+Channel access is granted by the existing minimum role **or** membership in any selected group; ordinary channel permission switches still apply. For example, to restrict a channel to Member and Owner, set its minimum role to Owner and allow Member under “Channel group access”. If the minimum role is User, selecting groups does not restrict access. These rules also determine whose channel members are visible. Users who lose access to their channel are moved to the default channel; if they cannot access it, they are disconnected. The default channel must also be accessible to connect. Both client and server must be updated for group management.
 
 ## Support
 

@@ -4,6 +4,18 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.5] - 2026-12-31
+- **Permission groups:**
+  - Added configurable groups with per-group permissions and per-channel group access.
+  - Users can only grant permissions they hold themselves.
+  - Members of restricted channels are hidden from users without access.
+- **Interface:**
+  - Reorganized the admin panel into Users, Groups, Channels and Server tabs, with permissions grouped by category.
+  - Fixed subchannel placement in the channel tree and show the actual role on user badges.
+  - Cleaned up the settings window, added missing translations and improved light-theme controls.
+  - Fixed the missing "pin to favorites" button in server details.
+- Update both the server and the client to use permission groups.
+
 ## [0.5.3] - 2026-12-29
 - Wait for voice sessions to disconnect before restarting the client for an update.
 - Prevent simultaneous dedicated-server and P2P sessions, including while connecting or disconnecting.
