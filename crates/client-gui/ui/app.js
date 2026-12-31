@@ -633,14 +633,6 @@ function setMicTest(enabled) {
 function openSettingsModal() {
     hideContextMenu();
     syncSettingsUi();
-    if (state.autoReconnect && els.serverInput.value.trim()) {
-        if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
-        pushLocalLog("info", t("reconnect.notice"));
-        state.reconnectTimer = setTimeout(() => {
-            state.reconnectTimer = null;
-            doConnect(findFavorite(state.serverAddr)?.fingerprint || null);
-        }, 3000);
-    }
     refreshAudioDevices();
     els.settingsModal.classList.remove("hidden");
 }
@@ -2555,6 +2547,7 @@ async function doConnect(overridePin = null) {
     const server = els.serverInput.value.trim();
     const nick = els.nickInput.value.trim() || t("user.defaultNick");
     if (!server) return;
+    clearTimeout(state.reconnectTimer);
 
     localStorage.setItem("va_server_v3", server);
     localStorage.setItem("va_nick_v3", nick);
@@ -3127,6 +3120,14 @@ async function pollState() {
             state.selected = { kind: "server", id: 0 };
             hideContextMenu();
             syncSettingsUi();
+            // Not after a kick, ban or manual disconnect.
+            if (snap.connectionLost && state.autoReconnect && els.serverInput.value.trim()) {
+                pushLocalLog("info", t("reconnect.notice"));
+                state.reconnectTimer = setTimeout(() => {
+                    state.reconnectTimer = null;
+                    doConnect(findFavorite(state.serverAddr)?.fingerprint || null);
+                }, 3000);
+            }
         }
 
         for (const entry of snap.logs || []) {

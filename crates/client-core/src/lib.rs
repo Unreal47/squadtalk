@@ -510,6 +510,8 @@ pub enum ClientEvent {
     Error(String),
     Disconnected {
         reason: String,
+        /// The link dropped without the user or the server asking for it.
+        lost: bool,
     },
 }
 
@@ -955,7 +957,7 @@ pub async fn run_voice_client(cfg: ClientConfig) -> Result<()> {
                 ClientEvent::Notice(text) => println!("[*] {text}"),
                 ClientEvent::ChatMessage(m) => println!("[CHAT {}] {}", m.sender_nick, m.text),
                 ClientEvent::Error(err) => eprintln!("[!] {err}"),
-                ClientEvent::Disconnected { reason } => println!("Disconnected: {reason}"),
+                ClientEvent::Disconnected { reason, .. } => println!("Disconnected: {reason}"),
                 _ => {}
             }
         }
@@ -1137,6 +1139,7 @@ pub async fn run_voice_session(
 
     let mut tick = tokio::time::interval(Duration::from_millis(20));
     let mut disconnect_reason = format!("Disconnected ({my_nick}).");
+    let mut connection_lost = false;
 
     loop {
         tokio::select! {
@@ -1389,6 +1392,7 @@ pub async fn run_voice_session(
             ctrl_opt = in_ctrl_rx.recv() => {
                 let Some(msg) = ctrl_opt else {
                     disconnect_reason = "Connection to server ended.".to_string();
+                    connection_lost = true;
                     break;
                 };
                 match msg {
@@ -1479,6 +1483,7 @@ pub async fn run_voice_session(
             dgram_res = conn.read_datagram() => {
                 let Ok(bytes) = dgram_res else {
                     disconnect_reason = "Lost connection to server.".to_string();
+                    connection_lost = true;
                     break;
                 };
                 let Ok((header, payload)) = protocol::decode(&bytes) else {
@@ -1727,6 +1732,7 @@ pub async fn run_voice_session(
 
     let _ = event_tx.send(ClientEvent::Disconnected {
         reason: disconnect_reason,
+        lost: connection_lost,
     });
     Ok(())
 }

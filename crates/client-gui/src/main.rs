@@ -429,6 +429,7 @@ struct GuiSnapshot {
     #[serde(skip_serializing)]
     session_id: u64,
     connected: bool,
+    connection_lost: bool,
     server_addr: String,
     server_name: String,
     server_info: String,
@@ -924,11 +925,12 @@ fn connect(
                     }
                 }
                 ClientEvent::AudioStateChanged { muted, deafened } => { let _ = app_for_ev.emit("squad:audio-state", serde_json::json!({ "muted": muted, "deafened": deafened })); }
-                ClientEvent::Disconnected { reason } => {
+                ClientEvent::Disconnected { reason, lost } => {
                     {
                         let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                         if s.session_id == session_id {
                             s.connected = false;
+                            s.connection_lost = lost;
                             s.is_admin = false;
                             s.channels.clear();
                             s.users.clear();
@@ -976,13 +978,13 @@ fn connect(
                 if let Err(err) = res {
                     let msg = err.to_string();
                     let _ = err_tx.send(ClientEvent::Error(msg.clone()));
-                    let _ = err_tx.send(ClientEvent::Disconnected { reason: msg });
+                    let _ = err_tx.send(ClientEvent::Disconnected { reason: msg, lost: false });
                 }
             }
             Err(err) => {
                 let msg = format!("Audio startup error: {err}");
                 let _ = err_tx.send(ClientEvent::Error(msg.clone()));
-                let _ = err_tx.send(ClientEvent::Disconnected { reason: msg });
+                let _ = err_tx.send(ClientEvent::Disconnected { reason: msg, lost: false });
             }
         }
         let _ = completion_tx.send(true);
