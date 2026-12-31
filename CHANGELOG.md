@@ -4,6 +4,10 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.62] - 2026-12-31
+- Fixed opening Settings reconnecting you to the server.
+- Auto-reconnect now works when the connection actually drops.
+
 ## [0.5.61] - 2026-12-31
 - Fixed the performance panel overstating memory use on Windows; it now matches Task Manager.
 - Fixed ping and incoming voice loss always showing 0; voice loss is now counted per speaker.
