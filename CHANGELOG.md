@@ -4,6 +4,10 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.63] - 2026-12-31
+- The voice activation slider and level meters now use a decibel scale, so speech spans the bar instead of its first few percent. Your saved threshold is unchanged.
+- The microphone meter in Settings refreshes much faster and lets peaks fall gradually.
+
 ## [0.5.62] - 2026-12-31
 - Fixed opening Settings reconnecting you to the server.
 - Auto-reconnect now works when the connection actually drops.
