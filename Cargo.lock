@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "client-core"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -563,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "client-gui"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "client-core",
  "cpal",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "dsp-audio"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "opus",
  "protocol",
@@ -2370,6 +2370,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "loadtest"
+version = "0.5.6"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "net",
+ "protocol",
+ "quinn",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2552,7 +2565,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "argon2",
  "bytes",
@@ -2565,6 +2578,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sysinfo",
  "thiserror 1.0.69",
  "tokio",
  "x25519-dalek",
@@ -2600,6 +2614,15 @@ checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
 dependencies = [
  "memchr",
  "minimal-lexical",
+]
+
+[[package]]
+name = "ntapi"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
+dependencies = [
+ "winapi",
 ]
 
 [[package]]
@@ -2794,6 +2817,16 @@ dependencies = [
  "bitflags 2.13.2",
  "block2",
  "objc2",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-io-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
+dependencies = [
+ "libc",
  "objc2-core-foundation",
 ]
 
@@ -3174,7 +3207,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -3827,7 +3860,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4275,6 +4308,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.11",
+]
+
+[[package]]
+name = "sysinfo"
+version = "0.40.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
+dependencies = [
+ "libc",
+ "memchr",
+ "ntapi",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "windows 0.62.2",
 ]
 
 [[package]]

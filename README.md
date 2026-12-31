@@ -37,7 +37,7 @@ Instead of burying essentials inside sluggish web wrappers or interrupting a ses
 ## Getting Started
 
 1. **Host a dedicated server:** You need a **SquadTalk server** hosted on **Windows or Linux**. Grab the server binary from **Releases** (or build it from source with `cargo build --release -p server`) and run it on a reachable machine.
-2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.5`).
+2. **Download the client:** Grab the latest desktop build or installer from **Releases** (currently `v0.5.6`).
 3. **Configure audio:** Launch **SquadTalk**, pick your input/output devices in **Settings → Audio**, and verify mute/deafen controls.
 4. **Join a room:** Connect using a relay room code or create/join an end-to-end-encrypted P2P room with an invite code.
 
@@ -58,6 +58,9 @@ The administration panel lets users with the group-management permission create 
 A group manager may only create, edit, or assign groups strictly below their own effective permissions, and may not alter their own permissions or those of an equal or more privileged user. Owner is exempt. To delete a group, first remove its user assignments and channel access; users must be connected to change their assignments in the panel.
 
 Channel access is granted by the existing minimum role **or** membership in any selected group; ordinary channel permission switches still apply. For example, to restrict a channel to Member and Owner, set its minimum role to Owner and allow Member under “Channel group access”. If the minimum role is User, selecting groups does not restrict access. These rules also determine whose channel members are visible. Users who lose access to their channel are moved to the default channel; if they cannot access it, they are disconnected. The default channel must also be accessible to connect. Both client and server must be updated for group management.
+
+### Performance panel
+The **Performance** button in the top bar shows or hides live statistics: CPU, memory, ping, voice loss and traffic of the app. The Owner and Administrators also see the server's CPU, memory, voice traffic, dropped packets and client ping. Nothing is polled while the panel is hidden.
 
 ## Support
 

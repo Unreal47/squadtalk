@@ -4,6 +4,22 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.6] - 2026-12-31
+- **Up to 500 concurrent users:**
+  - Clients now receive only what changed, which greatly reduces traffic on busy servers.
+  - An existing `server_info.json` keeps its old `max_clients` value; set it to `500` to use the new limit.
+  - Added the `SQUADTALK_MAX_CONNS_PER_IP` setting and the `squadtalk-loadtest` tool.
+- **Performance panel:**
+  - Added an optional panel (the **Performance** button in the top bar) with app CPU, memory, ping and traffic.
+  - The Owner and Administrators also see server statistics. These require an updated server and client.
+- **Interface:**
+  - Server and client messages are now shown in the language selected in the app.
+  - Translated the remaining Polish-only entries in the user menu.
+  - Renamed "Deafen" to "Sound off" / "Sound on".
+  - Added an explanation when an old server blocks updating from the app.
+- **Removed:** message reactions, editing and deleting.
+- **Updating from 0.5.3 or older:** if the app says only the server owner can manage updates, update the server manually once.
+
 ## [0.5.5] - 2026-12-31
 - **Permission groups:**
   - Added configurable groups with per-group permissions and per-channel group access.
