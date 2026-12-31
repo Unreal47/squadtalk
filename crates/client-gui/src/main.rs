@@ -593,6 +593,23 @@ fn get_state(state: State<'_, AppState>) -> Result<GuiSnapshot, String> {
     Ok(guard.clone())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MicLevelDto {
+    mic_level: f32,
+    mic_speaking: bool,
+}
+
+/// Cheap enough for the settings meter to poll much faster than the full state.
+#[tauri::command]
+fn get_levels(state: State<'_, AppState>) -> MicLevelDto {
+    let s = state.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+    MicLevelDto {
+        mic_level: s.mic_level,
+        mic_speaking: s.mic_speaking,
+    }
+}
+
 #[tauri::command]
 fn get_messages(state: State<'_, AppState>) -> Result<ChatSyncDto, String> {
     let guard = state.messages.lock().unwrap_or_else(|e| e.into_inner());
@@ -913,8 +930,12 @@ fn connect(
                             None
                         }
                     };
+                    // Levels arrive every 20 ms; only touch the tray when its state changes.
                     if let Some(v) = visual {
-                        update_tray_visual(&app_for_ev, &tray_ref, v);
+                        let shown = *tray_ref.lock().unwrap_or_else(|e| e.into_inner());
+                        if shown != v {
+                            update_tray_visual(&app_for_ev, &tray_ref, v);
+                        }
                     }
                 }
                 ClientEvent::Error(message) => {
@@ -2066,6 +2087,7 @@ fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
             set_mic_test,
             play_sfx,
             get_state,
+            get_levels,
             get_messages,
             connect,
             disconnect,

@@ -1124,7 +1124,6 @@ pub async fn run_voice_session(
     let mut seq: u32 = 0;
     let mut timestamp: u32 = 0;
     let mut ui_tick: u32 = 0;
-    let mut levels_tick: u8 = 0;
     let mut ping_nonce: u64 = 0;
     let mut quality_rtt_ms: u32 = 0;
     let mut voice_loss = VoiceLoss::default();
@@ -1700,26 +1699,22 @@ pub async fn run_voice_session(
                     });
                 }
 
-                levels_tick += 1;
-                if levels_tick >= 3 {
-                    levels_tick = 0;
-                    let peer_levels = peers
-                        .iter()
-                        .map(|(&sender_id, p)| PeerAudioLevel {
-                            sender_id,
-                            speaking: p.last_speaking,
-                            level: p.last_level,
-                            gain: p.gain,
-                        })
-                        .collect();
-                    let _ = event_tx.send(ClientEvent::AudioLevels {
-                        mic_level: latest_mic_level,
-                        mic_speaking: !muted
-                            && !deafened
-                            && (transmitted_this_tick || tx_hold_frames > 0),
-                        peers: peer_levels,
-                    });
-                }
+                let peer_levels = peers
+                    .iter()
+                    .map(|(&sender_id, p)| PeerAudioLevel {
+                        sender_id,
+                        speaking: p.last_speaking,
+                        level: p.last_level,
+                        gain: p.gain,
+                    })
+                    .collect();
+                let _ = event_tx.send(ClientEvent::AudioLevels {
+                    mic_level: latest_mic_level,
+                    mic_speaking: !muted
+                        && !deafened
+                        && (transmitted_this_tick || tx_hold_frames > 0),
+                    peers: peer_levels,
+                });
             }
         }
     }

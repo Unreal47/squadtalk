@@ -501,11 +501,43 @@ function ensurePttOption(vk) {
     els.setPttSelect.value = val;
 }
 
+// Loudness is perceived logarithmically, so meters and the VAD slider use decibels.
+const LEVEL_MIN_DB = -60;
+const LEVEL_MAX_DB = -12;
+
+function levelToPct(rms) {
+    if (!(rms > 0)) return 0;
+    const pct = (20 * Math.log10(rms) - LEVEL_MIN_DB) / (LEVEL_MAX_DB - LEVEL_MIN_DB) * 100;
+    return Math.min(100, Math.max(0, Math.round(pct)));
+}
+
+function pctToLevel(pct) {
+    return pct > 0 ? 10 ** ((LEVEL_MIN_DB + (pct / 100) * (LEVEL_MAX_DB - LEVEL_MIN_DB)) / 20) : 0;
+}
+
+let vadShownPct = 0;
+
+function renderVadMeter() {
+    const live = state.connected && !state.muted && !state.deafened;
+    // Rise at once, fall gradually so short peaks stay readable.
+    vadShownPct = live ? Math.max(levelToPct(state.micLevel), vadShownPct - 2) : 0;
+    els.vadMeterFill.style.width = `${vadShownPct}%`;
+    els.vadMeterFill.classList.toggle("open", state.connected && state.micSpeaking);
+}
+
+async function pollMicLevel() {
+    if (!state.connected || els.settingsModal.classList.contains("hidden")) return;
+    const levels = await invoke("get_levels");
+    state.micLevel = levels.micLevel;
+    state.micSpeaking = levels.micSpeaking;
+    renderVadMeter();
+}
+
 function syncSettingsUi() {
     const a = state.audio;
     const micPct = Math.round(a.micGain * 100);
     const masterPct = Math.round(a.masterGain * 100);
-    const vadPct = Math.min(100, Math.round(a.vadThreshold * 500));
+    const vadPct = levelToPct(a.vadThreshold);
     const sfxPct = Math.round(a.sfxVolume * 100);
 
     els.setMicGain.value = String(micPct);
@@ -1895,14 +1927,9 @@ function updateSpeakingIndicators() {
         dot.classList.toggle("speaking", speaking);
     });
 
-    const micBarPct = state.muted || state.deafened ? 0 : Math.min(100, Math.round(state.micLevel * 500));
+    const micBarPct = state.muted || state.deafened ? 0 : levelToPct(state.micLevel);
     const selfFill = document.getElementById("self-meter-fill");
     if (selfFill) selfFill.style.width = `${micBarPct}%`;
-
-    if (!els.settingsModal.classList.contains("hidden")) {
-        els.vadMeterFill.style.width = `${state.connected ? micBarPct : 0}%`;
-        els.vadMeterFill.classList.toggle("open", state.connected && state.micSpeaking);
-    }
 
     const selfAv = document.getElementById("detail-self-avatar");
     if (selfAv) {
@@ -1911,7 +1938,7 @@ function updateSpeakingIndicators() {
     const peerFill = document.getElementById("peer-meter-fill");
     if (peerFill && state.selected.kind === "peer") {
         const p = state.peerLevels.get(state.selected.id);
-        peerFill.style.width = `${Math.min(100, Math.round((p?.level || 0) * 500))}%`;
+        peerFill.style.width = `${levelToPct(p?.level)}%`;
     }
     const peerAv = document.getElementById("detail-peer-avatar");
     if (peerAv && state.selected.kind === "peer") {
@@ -2723,7 +2750,7 @@ els.setNsEnabled.addEventListener("change", () => {
     if (!els.settingsModal.classList.contains("hidden")) syncSettingsUi();
 });
 els.setVadThreshold.addEventListener("input", () => {
-    state.audio.vadThreshold = Number(els.setVadThreshold.value) / 500;
+    state.audio.vadThreshold = pctToLevel(Number(els.setVadThreshold.value));
     saveAndSyncAudio();
 });
 els.modeVadBtn.addEventListener("click", () => {
@@ -3193,6 +3220,7 @@ renderBottom();
 if (invoke) {
     pollState();
     setInterval(pollState, 80);
+    setInterval(() => pollMicLevel().catch(() => {}), 30);
 }
 
 (() => {
