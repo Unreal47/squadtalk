@@ -87,7 +87,7 @@ impl ProcessMonitor {
             }
             if *pid == root || (self.include_children && descends_from(system, process, root)) {
                 cpu += process.cpu_usage();
-                memory_bytes += process.memory();
+                memory_bytes += private_memory(pid.as_u32()).unwrap_or_else(|| process.memory());
             }
         }
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -98,6 +98,36 @@ impl ProcessMonitor {
         self.last = Some((Instant::now(), usage));
         usage
     }
+}
+
+/// Private working set, the figure Task Manager shows. The plain working set counts
+/// shared pages in every process, which inflates the sum over the webview processes.
+#[cfg(windows)]
+fn private_memory(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2,
+    };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    // SAFETY: the handle is checked and closed, and `size` matches the passed buffer.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let mut counters: PROCESS_MEMORY_COUNTERS_EX2 = std::mem::zeroed();
+        let size = std::mem::size_of_val(&counters) as u32;
+        let ok = GetProcessMemoryInfo(handle, std::ptr::from_mut(&mut counters).cast(), size);
+        CloseHandle(handle);
+        // Windows versions without this counter fail the call.
+        (ok != 0).then_some(counters.PrivateWorkingSetSize as u64)
+    }
+}
+
+#[cfg(not(windows))]
+fn private_memory(_pid: u32) -> Option<u64> {
+    None
 }
 
 fn descends_from(system: &System, process: &Process, root: Pid) -> bool {

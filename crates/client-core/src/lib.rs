@@ -547,6 +547,52 @@ impl StateCache {
     }
 }
 
+/// Incoming voice loss. Every sender numbers packets independently.
+#[derive(Default)]
+struct VoiceLoss {
+    last_seq: HashMap<u32, u32>,
+    received: u32,
+    expected: u32,
+}
+
+impl VoiceLoss {
+    fn record(&mut self, sender_id: u32, seq: u32) {
+        let delta = match self.last_seq.insert(sender_id, seq) {
+            Some(last) => seq.wrapping_sub(last),
+            None => 1,
+        };
+        // Large jumps are reordering or a restarted sender, not loss.
+        if delta < 1000 {
+            self.expected = self.expected.saturating_add(delta);
+        }
+        self.received = self.received.saturating_add(1);
+    }
+
+    fn percent(&self) -> f32 {
+        if self.expected == 0 {
+            return 0.0;
+        }
+        let lost = self.expected.saturating_sub(self.received);
+        (lost as f32 / self.expected as f32 * 100.0).clamp(0.0, 100.0)
+    }
+}
+
+#[cfg(test)]
+mod voice_loss_tests {
+    use super::VoiceLoss;
+
+    #[test]
+    fn senders_are_counted_separately() {
+        let mut loss = VoiceLoss::default();
+        for (sender, seq) in [(1, 10), (2, 500), (1, 11), (2, 501)] {
+            loss.record(sender, seq);
+        }
+        assert_eq!(loss.percent(), 0.0);
+        loss.record(1, 16);
+        assert_eq!(loss.percent(), 44.444447);
+    }
+}
+
 struct PeerAudioState {
     jitter: JitterBuffer,
     decoder: OpusDecoder,
@@ -1076,11 +1122,10 @@ pub async fn run_voice_session(
     let mut seq: u32 = 0;
     let mut timestamp: u32 = 0;
     let mut ui_tick: u32 = 0;
+    let mut levels_tick: u8 = 0;
     let mut ping_nonce: u64 = 0;
     let mut quality_rtt_ms: u32 = 0;
-    let mut quality_last_seq: u32 = 0;
-    let mut quality_packets_received: u32 = 0;
-    let mut quality_packets_expected: u32 = 0;
+    let mut voice_loss = VoiceLoss::default();
     let mut latest_mic_level: f32 = 0.0;
     let mut tx_hold_frames: u8 = 0;
     let mut sfx_gain_current: f32 = if audio.sfx_enabled { audio.sfx_volume } else { 0.0 };
@@ -1445,16 +1490,7 @@ pub async fn run_voice_session(
                 {
                     continue;
                 }
-                if quality_packets_received == 0 {
-                    quality_last_seq = header.seq;
-                } else {
-                    let received_delta = header.seq.wrapping_sub(quality_last_seq);
-                    if received_delta != 0 && received_delta < 1000 {
-                        quality_packets_expected = quality_packets_expected.saturating_add(received_delta);
-                    }
-                    quality_last_seq = header.seq;
-                }
-                quality_packets_received = quality_packets_received.saturating_add(1);
+                voice_loss.record(header.sender_id, header.seq);
                 match peers.entry(header.sender_id) {
                     Entry::Occupied(mut e) => {
                         let peer = e.get_mut();
@@ -1490,15 +1526,9 @@ pub async fn run_voice_session(
                             nonce: ping_nonce,
                             sent_at_ms,
                         });
-                        let lost = quality_packets_expected.saturating_sub(quality_packets_received);
-                        let loss_pct = if quality_packets_expected > 0 {
-                            (lost as f32 / quality_packets_expected as f32 * 100.0).clamp(0.0, 100.0)
-                        } else {
-                            0.0
-                        };
                         let _ = event_tx.send(ClientEvent::Quality {
                             rtt_ms: quality_rtt_ms,
-                            packet_loss_pct: loss_pct,
+                            packet_loss_pct: voice_loss.percent(),
                         });
                     }
                 let ptt_down = audio.ptt_enabled && is_ptt_key_pressed(audio.ptt_vkey);
@@ -1665,9 +1695,9 @@ pub async fn run_voice_session(
                     });
                 }
 
-                ui_tick += 1;
-                if ui_tick >= 3 {
-                    ui_tick = 0;
+                levels_tick += 1;
+                if levels_tick >= 3 {
+                    levels_tick = 0;
                     let peer_levels = peers
                         .iter()
                         .map(|(&sender_id, p)| PeerAudioLevel {
