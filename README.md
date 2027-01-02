@@ -31,6 +31,12 @@
 3. Open SquadTalk, enter the server address, and connect.
 4. Use the channel tree to join a voice room. Add the server and preferred channel to Favorites for faster entry next time.
 
+For testing, you can connect to the public test server:
+
+```text
+relay.squadtalk.eu:9988
+```
+
 Current release: `v0.5.67`
 
 ## Server administration
