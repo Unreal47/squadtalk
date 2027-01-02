@@ -29,6 +29,7 @@
   "notice.left": "{nick} opuścił serwer.",
   "notice.access_revoked": "Dostęp do kanału został zmieniony; przeniesiono Cię do lobby.",
   "notice.admin_granted": "{nick} uzyskał uprawnienia administratora.",
+  "notice.role_changed": "Zmieniono rolę",
   "notice.moved_self": "{nick} przeszedł na kanał {channel}.",
   "notice.moved_by_admin": "{nick} przeniósł {target_nick} na kanał {channel}.",
   "notice.ch_created": "{nick} utworzył kanał {channel}.",

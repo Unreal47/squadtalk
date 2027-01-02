@@ -553,6 +553,7 @@ function syncSettingsUi() {
     els.setMicGainVal.textContent = `${micPct}%`;
     els.setMasterGain.value = String(masterPct);
     els.setMasterGainVal.textContent = `${masterPct}%`;
+    els.setAutoLeveling.checked = Boolean(a.autoLeveling);
     els.setNsEnabled.checked = Boolean(a.noiseSuppression);
     const sgPct = Math.round(((a.speechGuardStrength ?? 0.75) * 100));
     const sgEl = document.getElementById("speechGuardRange");

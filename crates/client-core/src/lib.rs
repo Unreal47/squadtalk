@@ -139,7 +139,12 @@ impl AutoLeveler {
         }
         let sum_sq: f32 = samples.iter().map(|s| s * s).sum();
         let rms = (sum_sq / samples.len() as f32).sqrt();
-        let active_floor = gate_threshold.max(self.floor_rms);
+        let vad_floor = gate_threshold.clamp(0.0, 0.25);
+        let active_floor = if vad_floor <= 0.0001 {
+            self.floor_rms
+        } else {
+            vad_floor.min(self.floor_rms)
+        };
 
         let desired_gain = if rms < active_floor {
             1.0
@@ -1674,6 +1679,10 @@ pub async fn run_voice_session(
                         *s = (*s * effective_gain).tanh();
                     }
 
+                    if audio.speech_guard_strength > 0.01 {
+                        speech_guard.process_frame(&mut pcm_in);
+                    }
+
                     latest_mic_level = rms_level(&pcm_in);
                     if mic_test_enabled {
                         if !deafened && loopback_queue.len() < SAMPLE_RATE as usize {
@@ -1944,6 +1953,7 @@ impl SoundboardStream {
                         prev_s = s;
                     }
                 }
+
             }
         });
 
@@ -1984,5 +1994,35 @@ impl SoundboardStream {
             }
         }
         added
+    }
+}
+
+#[cfg(test)]
+mod auto_leveler_tests {
+    use super::AutoLeveler;
+
+    #[test]
+    fn agc_boosts_quiet_voice_below_vad_threshold() {
+        let mut leveler = AutoLeveler::default();
+        let mut frame = vec![0.02_f32; 480];
+
+        leveler.process_frame(&mut frame, 0.014);
+
+        assert!(leveler.gain > 1.0);
+        assert!(frame.iter().all(|sample| sample.abs() <= 0.85));
+    }
+
+    #[test]
+    fn agc_releases_toward_one_on_silence() {
+        let mut leveler = AutoLeveler {
+            gain: 3.0,
+            ..AutoLeveler::default()
+        };
+        let mut frame = vec![0.001_f32; 480];
+
+        leveler.process_frame(&mut frame, 0.014);
+
+        assert!(leveler.gain < 3.0);
+        assert!(leveler.gain >= 1.0);
     }
 }

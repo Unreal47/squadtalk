@@ -118,6 +118,10 @@ impl SpeechGuard {
 
     /// Przetwarza ramkę PCM po `nnnoiseless`. Zwraca `true`, jeśli wykryto mowę.
     pub fn process_frame(&mut self, samples: &mut [f32; FRAME_SAMPLES]) -> bool {
+        if self.cfg.click_suppression <= 0.0001 && self.cfg.noise_floor_gain >= 0.9999 {
+            return false;
+        }
+
         // 1. HPF + wykrywanie gwałtownych transjentów (kliknięcia / klawiatura)
         let mut sum_sq = 0.0f32;
         let mut peak_diff = 0.0f32;
@@ -182,5 +186,66 @@ impl SpeechGuard {
         self.gate_gain = end_gain;
 
         is_active
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SpeechGuard, SpeechGuardConfig};
+    use protocol::FRAME_SAMPLES;
+
+    fn rms(samples: &[f32; FRAME_SAMPLES]) -> f32 {
+        (samples.iter().map(|sample| sample * sample).sum::<f32>() / FRAME_SAMPLES as f32).sqrt()
+    }
+
+    #[test]
+    fn speech_guard_reduces_quiet_frame() {
+        let mut guard = SpeechGuard::new(SpeechGuardConfig {
+            click_suppression: 0.75,
+            noise_floor_gain: 0.08,
+            speech_rms_threshold: 0.015,
+            hold_frames: 12,
+        });
+        let mut frame = [0.002_f32; FRAME_SAMPLES];
+
+        let detected = guard.process_frame(&mut frame);
+
+        assert!(!detected);
+        assert!(rms(&frame) < 0.001);
+    }
+
+    #[test]
+    fn speech_guard_preserves_loud_speech() {
+        let mut guard = SpeechGuard::new(SpeechGuardConfig {
+            click_suppression: 0.75,
+            noise_floor_gain: 0.08,
+            speech_rms_threshold: 0.015,
+            hold_frames: 12,
+        });
+        let mut frame = [0.0_f32; FRAME_SAMPLES];
+        for (index, sample) in frame.iter_mut().enumerate() {
+            *sample = 0.08 * (index as f32 * 0.15).sin();
+        }
+
+        let detected = guard.process_frame(&mut frame);
+
+        assert!(detected);
+        assert!(rms(&frame) > 0.01);
+    }
+
+    #[test]
+    fn disabled_speech_guard_keeps_noise() {
+        let mut guard = SpeechGuard::new(SpeechGuardConfig {
+            click_suppression: 0.0,
+            noise_floor_gain: 1.0,
+            speech_rms_threshold: 0.015,
+            hold_frames: 12,
+        });
+        let mut frame = [0.002_f32; FRAME_SAMPLES];
+
+        let detected = guard.process_frame(&mut frame);
+
+        assert!(!detected);
+        assert!(rms(&frame) >= 0.001);
     }
 }
