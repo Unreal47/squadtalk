@@ -131,6 +131,9 @@ async fn run_bot(
             deafened: false,
             password: None,
             supports_delta: true,
+            initial_room_id: None,
+            initial_room_name: None,
+            initial_room_password: None,
         },
     )
     .await?;

@@ -1139,6 +1139,9 @@ async fn handle_client(
             deafened,
             password,
             supports_delta,
+            initial_room_id,
+            initial_room_name,
+            initial_room_password,
         })) => (
             nick,
             public_key_hex,
@@ -1147,6 +1150,9 @@ async fn handle_client(
             deafened,
             password,
             supports_delta,
+            initial_room_id,
+            initial_room_name,
+            initial_room_password,
         ),
         _ => {
             conn.close(2u32.into(), b"expected hello");
@@ -1268,6 +1274,52 @@ async fn handle_client(
             },
         );
 
+        let initial_room = hello
+            .7
+            .and_then(|room_id| st.channels.contains_key(&room_id).then_some(room_id))
+            .or_else(|| {
+                let name = hello.8.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+                st.channels
+                    .iter()
+                    .find_map(|(room_id, channel)| (channel.meta.name == name).then_some(*room_id))
+            });
+
+        if let Some(room_id) = initial_room {
+            let allowed = st.channel_permission(uid, room_id, "join");
+            let password_ok = role >= ServerRole::Moderator
+                || st
+                    .channels
+                    .get(&room_id)
+                    .and_then(|channel| channel.meta.password_hash.as_deref())
+                    .map(|hash| {
+                        net::verify_channel_password(
+                            room_id,
+                            hello.9.as_deref().unwrap_or("").trim(),
+                            hash,
+                        )
+                    })
+                    .unwrap_or(true);
+            let not_full = role >= ServerRole::Moderator
+                || st
+                    .channels
+                    .get(&room_id)
+                    .is_none_or(|channel| {
+                        channel.meta.max_users == 0
+                            || st
+                                .clients
+                                .values()
+                                .filter(|client| client.room_id == room_id)
+                                .count()
+                                < channel.meta.max_users as usize
+                    });
+
+            if allowed && password_ok && not_full {
+                if let Some(client) = st.clients.get_mut(&uid) {
+                    client.room_id = room_id;
+                }
+            }
+        }
+
         let viewer = st.clients.get(&uid).expect("new client is present");
         if !st.can_access_channel(viewer, DEFAULT_ROOM_ID) {
             let _ = ctrl_tx.try_send(ServerControlMsg::Error {
@@ -1283,9 +1335,14 @@ async fn handle_client(
             .iter()
             .map(|chat| st.chat_for_viewer(viewer, chat))
             .collect();
+        let welcome_room_id = st
+            .clients
+            .get(&uid)
+            .map(|client| client.room_id)
+            .unwrap_or(DEFAULT_ROOM_ID);
         let channel_history: Vec<ChatMessage> = st
             .channels
-            .get(&DEFAULT_ROOM_ID)
+            .get(&welcome_room_id)
             .map(|c| c.history.iter().cloned().collect())
             .unwrap_or_default();
 
@@ -1297,7 +1354,7 @@ async fn handle_client(
             server_info: st.server_info.clone(),
             max_clients: st.client_limit() as u32,
             supports_stats: true,
-            room_id: DEFAULT_ROOM_ID,
+            room_id: welcome_room_id,
             channels,
             users,
             groups,

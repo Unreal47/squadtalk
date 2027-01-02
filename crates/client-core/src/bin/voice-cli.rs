@@ -12,6 +12,9 @@ async fn main() -> Result<()> {
 
     run_voice_client(ClientConfig {
         server_password: None,
+        initial_room_id: None,
+        initial_room_name: None,
+        initial_room_password: None,
         server_addr,
         nick,
         identity_path: PathBuf::from("cli_identity.key"),

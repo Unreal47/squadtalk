@@ -233,6 +233,9 @@ pub struct ClientConfig {
     pub identity_path: PathBuf,
     pub pinned_fingerprint: Option<String>,
     pub server_password: Option<String>,
+    pub initial_room_id: Option<u16>,
+    pub initial_room_name: Option<String>,
+    pub initial_room_password: Option<String>,
     pub initial_muted: bool,
     pub initial_deafened: bool,
     pub audio: AudioSettings,
@@ -1081,6 +1084,9 @@ pub async fn run_voice_session(
             deafened,
             password: cfg.server_password.clone(),
             supports_delta: true,
+            initial_room_id: cfg.initial_room_id,
+            initial_room_name: cfg.initial_room_name,
+            initial_room_password: cfg.initial_room_password,
         },
     )
     .await?;

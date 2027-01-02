@@ -324,6 +324,12 @@ pub enum ClientControlMsg {
         /// The client understands `ServerControlMsg::StateDelta`.
         #[serde(default)]
         supports_delta: bool,
+        #[serde(default)]
+        initial_room_id: Option<u16>,
+        #[serde(default)]
+        initial_room_name: Option<String>,
+        #[serde(default)]
+        initial_room_password: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     ClaimAdmin {

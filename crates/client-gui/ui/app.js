@@ -2705,6 +2705,9 @@ async function doConnect(overridePin = null, favoriteChannel = null) {
             nick,
             pinnedFingerprint: pin || null,
             serverPassword: (els.serverPasswordInput?.value || "").trim() || null,
+            initialRoomId: state.pendingConnectChannel?.channelId ?? null,
+            initialRoomName: state.pendingConnectChannel?.channelName || null,
+            initialRoomPassword: state.pendingConnectChannel?.channelPassword || null,
             muted: state.muted,
             deafened: state.deafened,
             audio: state.audio,
@@ -3243,19 +3246,7 @@ async function pollState() {
             if (!wasConnected) {
                 state.selected = { kind: "channel", id: snap.roomId };
                 syncSettingsUi();
-                if (state.pendingConnectChannel) {
-                    const target = state.pendingConnectChannel;
-                    const channel = (Number.isFinite(target.channelId) && target.channelId != null)
-                        ? state.channels.find((item) => item.id === target.channelId)
-                        : state.channels.find((item) => item.name === target.channelName);
-                    state.pendingConnectChannel = null;
-                    if (channel && channel.id !== snap.roomId) {
-                        setTimeout(() => invoke?.("switch_room", {
-                            roomId: channel.id,
-                            password: target.channelPassword || null,
-                        }).catch((err) => pushLocalLog("err", String(err))), 100);
-                    }
-                }
+                state.pendingConnectChannel = null;
                 if (state.reconnectRoomId) {
                     const roomId = state.reconnectRoomId;
                     state.reconnectRoomId = null;

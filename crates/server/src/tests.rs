@@ -83,6 +83,9 @@ async fn connect_client(
             deafened: false,
             password: None,
             supports_delta,
+            initial_room_id: None,
+            initial_room_name: None,
+            initial_room_password: None,
         },
     )
     .await
@@ -110,6 +113,54 @@ async fn receive_matching(
     })
     .await
     .expect("server response timed out")
+}
+
+#[tokio::test]
+async fn client_can_join_initial_channel_in_welcome() {
+    let suffix = net::hex_encode(&net::random_bytes::<8>().unwrap());
+    let dir = TestDir(std::env::temp_dir().join(format!("squadtalk-initial-room-test-{suffix}")));
+    std::fs::create_dir(&dir.0).unwrap();
+    let server = ServerHandle::start(ServerOptions {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        data_dir: dir.0.clone(),
+        admin_token_override: None,
+        print_stdout: false,
+    })
+    .await
+    .unwrap();
+    let identity = net::ClientIdentity::load_or_create(&dir.0.join("test_identity.key")).unwrap();
+    let (endpoint, conn, _) =
+        net::connect_quic(server.local_addr(), None).await.unwrap();
+    let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+    let challenge = match net::recv_control(&mut recv).await.unwrap() {
+        ServerControlMsg::AuthChallenge { challenge_hex } => challenge_hex,
+        other => panic!("unexpected message: {other:?}"),
+    };
+    net::send_control(
+        &mut send,
+        &ClientControlMsg::Hello {
+            nick: "test".into(),
+            public_key_hex: identity.public_key_hex.clone(),
+            signature_hex: identity.sign_challenge(&challenge).unwrap(),
+            muted: false,
+            deafened: false,
+            password: None,
+            supports_delta: true,
+            initial_room_id: Some(2),
+            initial_room_name: None,
+            initial_room_password: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    match net::recv_control(&mut recv).await.unwrap() {
+        ServerControlMsg::Welcome { room_id, .. } => assert_eq!(room_id, 2),
+        other => panic!("unexpected message: {other:?}"),
+    }
+    conn.close(0u32.into(), b"test done");
+    drop(endpoint);
+    server.stop();
 }
 
 #[tokio::test]
@@ -1101,6 +1152,9 @@ async fn restricted_default_channel_never_receives_unauthorized_users() {
             deafened: false,
             password: None,
             supports_delta: false,
+            initial_room_id: None,
+            initial_room_name: None,
+            initial_room_password: None,
         },
     )
     .await
@@ -1321,6 +1375,9 @@ async fn channel_invites_are_rejected_without_bypassing_permissions() {
             deafened: false,
             password: None,
             supports_delta: false,
+            initial_room_id: None,
+            initial_room_name: None,
+            initial_room_password: None,
         },
     )
     .await
