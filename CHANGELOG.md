@@ -4,6 +4,11 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.72] - 2027-01-02
+
+### Changes
+- Added complete English and Polish translations for the screen-sharing button, preview, server settings, and error messages.
+
 ## [0.5.71] - 2027-01-02
 
 ### Changes

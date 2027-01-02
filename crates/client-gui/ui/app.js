@@ -4575,15 +4575,15 @@ function showPokeModal(payload) {
   async function startSharing() {
     const inv = getInvoke();
     if (state.screenShare?.enabled === false) {
-      alert("Udostępnianie ekranu zostało wyłączone przez serwer.");
+      alert(t("screenShare.disabledByServer"));
       return;
     }
     if (!inv) {
-      alert("Udostępnianie ekranu jest dostępne tylko w aplikacji SquadTalk.");
+      alert(t("screenShare.desktopOnly"));
       return;
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      alert("Ta wersja WebView nie obsługuje przechwytywania ekranu.");
+      alert(t("screenShare.unsupported"));
       return;
     }
     try {
@@ -4592,7 +4592,7 @@ function showPokeModal(payload) {
         audio: true,
       });
       const videoTrack = stream.getVideoTracks()[0];
-      if (!videoTrack) throw new Error("Nie udało się przechwycić obrazu ekranu.");
+      if (!videoTrack) throw new Error(t("screenShare.noVideo"));
 
       shareId = (Date.now() & 0x7fffffff) * 1000 + Math.floor(Math.random() * 1000);
       sequence = 0;
@@ -4644,7 +4644,7 @@ function showPokeModal(payload) {
     } catch (err) {
       stopSharing();
       console.error("[screen-share] start failed:", err);
-      alert(`Nie udało się rozpocząć udostępniania: ${err?.message || err}`);
+      alert(t("screenShare.startFailed", { error: err?.message || err }));
     }
   }
 
@@ -4660,7 +4660,9 @@ function showPokeModal(payload) {
   if (listen) {
     listen("squad:screen-share-started", ({ payload }) => {
       if (!payload) return;
-      if (title) title.textContent = `Udostępnia: ${payload.senderNick || "#" + payload.senderId}`;
+      if (title) title.textContent = t("screenShare.sharingFrom", {
+        nick: payload.senderNick || "#" + payload.senderId,
+      });
     });
     listen("squad:screen-frame", ({ payload }) => {
       if (!payload?.dataBase64 || !image || !overlay) return;
