@@ -1463,7 +1463,8 @@ async fn handle_client(
     let uid_str = user_id.to_string();
 
     while let Ok(msg) = net::recv_control::<ClientControlMsg>(&mut recv).await {
-        if !ctrl_rl.allow() {
+        let is_screen_frame = matches!(msg, ClientControlMsg::SendScreenFrame { .. });
+        if !is_screen_frame && !ctrl_rl.allow() {
             let _ = ctrl_tx.try_send(ServerControlMsg::Error {
                 message: tr.t("err.rate_limit"),
             });

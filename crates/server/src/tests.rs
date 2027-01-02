@@ -833,6 +833,67 @@ async fn server_stats_count_voice_and_require_administrator() {
 }
 
 #[tokio::test]
+async fn screen_frames_bypass_control_request_limit() {
+    let suffix = net::hex_encode(&net::random_bytes::<8>().unwrap());
+    let dir = TestDir(std::env::temp_dir().join(format!("squadtalk-screen-test-{suffix}")));
+    std::fs::create_dir(&dir.0).unwrap();
+    let sender = net::ClientIdentity::load_or_create(&dir.0.join("sender.key")).unwrap();
+    let viewer = net::ClientIdentity::load_or_create(&dir.0.join("viewer.key")).unwrap();
+    let server = ServerHandle::start(ServerOptions {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        data_dir: dir.0.clone(),
+        admin_token_override: None,
+        print_stdout: false,
+    })
+    .await
+    .unwrap();
+    let (_sender_endpoint, _sender_conn, mut sender_send, _sender_recv, _) =
+        connect_identity(&server, &sender).await;
+    let (_viewer_endpoint, _viewer_conn, _viewer_send, mut viewer_recv, _) =
+        connect_identity(&server, &viewer).await;
+
+    net::send_control(
+        &mut sender_send,
+        &ClientControlMsg::StartScreenShare { share_id: 42 },
+    )
+    .await
+    .unwrap();
+
+    for sequence in 0..30 {
+        net::send_control(
+            &mut sender_send,
+            &ClientControlMsg::SendScreenFrame {
+                share_id: 42,
+                sequence,
+                mime: "image/jpeg".into(),
+                width: 1280,
+                height: 720,
+                data_base64: "aGVsbG8=".into(),
+                has_app_audio: false,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    let frame = receive_matching(&mut viewer_recv, |msg| {
+        matches!(msg, ServerControlMsg::ScreenFrame { sequence: 29, .. })
+    })
+    .await;
+    assert!(matches!(
+        frame,
+        ServerControlMsg::ScreenFrame {
+            share_id: 42,
+            sequence: 29,
+            width: 1280,
+            height: 720,
+            ..
+        }
+    ));
+    server.stop();
+}
+
+#[tokio::test]
 async fn administrators_can_persist_server_settings() {
     let suffix = net::hex_encode(&net::random_bytes::<8>().unwrap());
     let dir = TestDir(std::env::temp_dir().join(format!("squadtalk-settings-test-{suffix}")));

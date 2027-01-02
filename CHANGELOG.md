@@ -4,6 +4,11 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.71] - 2027-01-02
+
+### Changes
+- Hotfix: screen-sharing frames no longer consume the general control-request rate limit, preventing repeated "Too many requests" errors during live sharing.
+
 ## [0.5.70] - 2027-01-02
 
 ### Changes
