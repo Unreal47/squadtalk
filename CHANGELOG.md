@@ -4,17 +4,37 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
+
 ## [0.5.67] - 2027-01-02
 ### Changes
 - Hotfix: added Lobby mode checkbox directly to the channel edit settings and kept it synchronized with channel permissions
+
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
 
 ## [0.5.66] - 2027-01-02
 ### Changes
 - Hotfix: favorite server channels are joined directly during initial connection, without entering the default Lobby first
 
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
+
 ## [0.5.65] - 2027-01-02
 ### Changes
 - Favorite server channel selection and lobby mode with server-wide speech blocking; default port changed to 9988
+
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
 
 ## [0.5.64] - 2026-12-31
 - **Admin server settings:** Added server name and slot limit (`max_clients`) editing under **Admin → Server**, persisted to `server_info.json` and broadcast live to connected clients.
@@ -23,17 +43,37 @@ If you found a bug, give me all informations in https://github.com/Unreal47/squa
 - **Channel chat label:** The channel chat tab and input placeholder now show the active channel name (e.g. `# Team Alpha`).
 - **Localization & docs:** Completed EN/PL translations for codec labels, profile status, microphone button, and server settings notices, and updated the README screenshot and feature list.
 
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
+
 ## [0.5.63] - 2026-12-31
 - The voice activation slider and level meters now use a decibel scale, so speech spans the bar instead of its first few percent. Your saved threshold is unchanged.
 - The microphone meter in Settings refreshes much faster and lets peaks fall gradually.
+
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
 
 ## [0.5.62] - 2026-12-31
 - Fixed opening Settings reconnecting you to the server.
 - Auto-reconnect now works when the connection actually drops.
 
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
+
 ## [0.5.61] - 2026-12-31
 - Fixed the performance panel overstating memory use on Windows; it now matches Task Manager.
 - Fixed ping and incoming voice loss always showing 0; voice loss is now counted per speaker.
+
+## [0.5.68] - 2027-01-02
+
+### Changes
+- Hotfix: fixed AGC and activated SpeechGuard in the real microphone processing pipeline, plus role-change translation
 
 ## [0.5.6] - 2026-12-31
 - **Up to 500 concurrent users:**
