@@ -849,7 +849,7 @@ async fn screen_frames_bypass_control_request_limit() {
     .unwrap();
     let (_sender_endpoint, sender_conn, mut sender_send, mut sender_recv, sender_id) =
         connect_identity(&server, &sender).await;
-    let (_viewer_endpoint, viewer_conn, _viewer_send, mut viewer_recv, _) =
+    let (_viewer_endpoint, viewer_conn, mut viewer_send, mut viewer_recv, viewer_id) =
         connect_identity(&server, &viewer).await;
 
     net::send_control(
@@ -911,6 +911,75 @@ async fn screen_frames_bypass_control_request_limit() {
             .is_err()
     );
 
+    // H.264 keyframe + delta sent back-to-back must preserve keyframe ahead of delta,
+    // and RequestScreenKeyframe must relay ScreenKeyframeRequested to the sender.
+    for (seq_i, codec_i, bytes_i) in [
+        (
+            78u32,
+            protocol::SCREEN_CODEC_H264_KEY,
+            b"h264-key".as_slice(),
+        ),
+        (
+            79u32,
+            protocol::SCREEN_CODEC_H264_DELTA,
+            b"h264-delta".as_slice(),
+        ),
+    ] {
+        let h264_hdr = protocol::ScreenFrameHeader {
+            share_id: 42,
+            sender_id: 0,
+            sequence: seq_i,
+            width: 1920,
+            height: 1080,
+            codec: codec_i,
+            payload_len: bytes_i.len() as u32,
+        };
+        let mut h264_hdr_bytes = [0u8; protocol::SCREEN_FRAME_HEADER_LEN];
+        h264_hdr.encode(&mut h264_hdr_bytes);
+        let mut huni = sender_conn.open_uni().await.unwrap();
+        huni.write_all(&h264_hdr_bytes).await.unwrap();
+        huni.write_all(bytes_i).await.unwrap();
+        huni.finish().unwrap();
+    }
+    let mut got_seqs = Vec::new();
+    for _ in 0..2 {
+        let mut rx_u = tokio::time::timeout(Duration::from_secs(5), viewer_conn.accept_uni())
+            .await
+            .expect("viewer did not receive H.264 stream")
+            .unwrap();
+        let mut rh = [0u8; protocol::SCREEN_FRAME_HEADER_LEN];
+        rx_u.read_exact(&mut rh).await.unwrap();
+        let dh = protocol::ScreenFrameHeader::decode(&rh).unwrap();
+        let mut rp = vec![0u8; dh.payload_len as usize];
+        rx_u.read_exact(&mut rp).await.unwrap();
+        got_seqs.push((dh.sequence, dh.codec));
+    }
+    got_seqs.sort_by_key(|x| x.0);
+    assert_eq!(
+        got_seqs,
+        vec![
+            (78, protocol::SCREEN_CODEC_H264_KEY),
+            (79, protocol::SCREEN_CODEC_H264_DELTA),
+        ]
+    );
+
+    net::send_control(
+        &mut viewer_send,
+        &ClientControlMsg::RequestScreenKeyframe {
+            target_user_id: sender_id,
+        },
+    )
+    .await
+    .unwrap();
+    let kf_req = receive_matching(&mut sender_recv, |msg| {
+        matches!(msg, ServerControlMsg::ScreenKeyframeRequested { .. })
+    })
+    .await;
+    assert!(matches!(
+        kf_req,
+        ServerControlMsg::ScreenKeyframeRequested { requester_id } if requester_id == viewer_id
+    ));
+
     // `PacketType::ScreenAudio` datagram must reach viewer and NOT echo back to sender.
     let mut pkt = [0u8; MAX_UDP_PACKET];
     let len = protocol::encode(
@@ -935,6 +1004,51 @@ async fn screen_frames_bypass_control_request_limit() {
             .await
             .is_err()
     );
+
+    // A muted/deafened viewer still receives `ScreenAudio` (but not `Voice`).
+    net::send_control(
+        &mut viewer_send,
+        &ClientControlMsg::SetStatus {
+            muted: true,
+            deafened: true,
+        },
+    )
+    .await
+    .unwrap();
+    receive_matching(&mut viewer_recv, |msg| match msg {
+        ServerControlMsg::StateUpdated { users, .. }
+        | ServerControlMsg::StateDelta { users, .. } => users
+            .iter()
+            .any(|u| u.user_id == viewer_id && u.muted && u.deafened),
+        _ => false,
+    })
+    .await;
+
+    let vlen = protocol::encode(
+        &protocol::PacketHeader::voice(1, 0, 11, 960),
+        b"voice-muted",
+        &mut pkt,
+    )
+    .unwrap();
+    sender_conn
+        .send_datagram(Bytes::copy_from_slice(&pkt[..vlen]))
+        .unwrap();
+    let slen = protocol::encode(
+        &protocol::PacketHeader::screen_audio(1, 0, 12, 1920),
+        b"stream-still-audible",
+        &mut pkt,
+    )
+    .unwrap();
+    sender_conn
+        .send_datagram(Bytes::copy_from_slice(&pkt[..slen]))
+        .unwrap();
+    let dgram2 = tokio::time::timeout(Duration::from_secs(5), viewer_conn.read_datagram())
+        .await
+        .expect("deafened viewer should still receive screen audio")
+        .unwrap();
+    let (aud2_hdr, aud2_payload) = protocol::decode(&dgram2).unwrap();
+    assert_eq!(aud2_hdr.packet_type, protocol::PacketType::ScreenAudio);
+    assert_eq!(aud2_payload, b"stream-still-audible");
 
     for sequence in 0..30 {
         net::send_control(

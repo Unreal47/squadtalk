@@ -1,6 +1,10 @@
 pub mod p2p;
 pub mod screen_audio;
+pub mod screen_video;
 pub use screen_audio::{list_screen_audio_sources, ScreenAudioCaptureMode, ScreenAudioSource};
+pub use screen_video::{
+    list_screen_capture_sources, NativeScreenConfig, ScreenCaptureSource, ScreenVideoCapturer,
+};
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -407,6 +411,17 @@ pub enum ClientCommand {
         share_id: u64,
         audio_mode: ScreenAudioCaptureMode,
     },
+    StartNativeScreenShare {
+        share_id: u64,
+        source_kind: String,
+        source_handle: i64,
+        max_width: u32,
+        max_height: u32,
+        fps: u32,
+        bitrate_bps: u32,
+        audio_mode: ScreenAudioCaptureMode,
+    },
+    RequestScreenKeyframe(u32),
     SendScreenVideo {
         share_id: u64,
         sequence: u32,
@@ -1247,9 +1262,9 @@ pub async fn run_voice_session(
         }
     });
 
-    // Dedicated latest-frame-only QUIC uni-stream channel for low-latency screen video.
-    let latest_video_out: Arc<(Mutex<Option<Vec<u8>>>, Notify)> =
-        Arc::new((Mutex::new(None), Notify::new()));
+    // Dedicated QUIC uni-stream channel for low-latency screen video (keyframe-preserving bounded queue).
+    let latest_video_out: Arc<(Mutex<VecDeque<Vec<u8>>>, Notify)> =
+        Arc::new((Mutex::new(VecDeque::with_capacity(6)), Notify::new()));
     let video_tx_conn = conn.clone();
     let video_tx_slot = Arc::clone(&latest_video_out);
     let video_tx_task = tokio::spawn(async move {
@@ -1260,7 +1275,7 @@ pub async fn run_voice_session(
                     .0
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .take();
+                    .pop_front();
                 let Some(packet) = next else {
                     break;
                 };
@@ -1319,6 +1334,8 @@ pub async fn run_voice_session(
     let mut encoder = OpusEncoder::new(DEFAULT_BITRATE_BPS)?;
     let mut screen_audio_encoder = OpusEncoder::new_audio(96_000)?;
     let mut screen_audio_capturer: Option<screen_audio::ScreenAudioCapturer> = None;
+    let mut screen_video_capturer: Option<screen_video::ScreenVideoCapturer> = None;
+    let (native_screen_ended_tx, mut native_screen_ended_rx) = mpsc::unbounded_channel::<u64>();
     let mut screen_audio_pcm = [0.0f32; FRAME_SAMPLES];
     let mut screen_audio_seq: u32 = 0;
     let mut screen_audio_ts: u32 = 0;
@@ -1537,6 +1554,7 @@ pub async fn run_voice_session(
                         share_id,
                         audio_mode,
                     } => {
+                        screen_video_capturer = None;
                         screen_audio_capturer = None;
                         let mut has_app_audio = false;
                         if audio_mode.captures_audio() {
@@ -1556,6 +1574,71 @@ pub async fn run_voice_session(
                         let _ = out_ctrl_tx.send(ClientControlMsg::StartScreenShare {
                             share_id,
                             has_app_audio,
+                        });
+                    }
+                    ClientCommand::StartNativeScreenShare {
+                        share_id,
+                        source_kind,
+                        source_handle,
+                        max_width,
+                        max_height,
+                        fps,
+                        bitrate_bps,
+                        audio_mode,
+                    } => {
+                        screen_video_capturer = None;
+                        screen_audio_capturer = None;
+                        latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+
+                        let mut has_app_audio = false;
+                        if audio_mode.captures_audio() {
+                            match screen_audio::ScreenAudioCapturer::start(audio_mode) {
+                                Ok(cap) => {
+                                    has_app_audio = cap.is_some();
+                                    screen_audio_capturer = cap;
+                                    screen_audio_silent_streak = 0;
+                                }
+                                Err(err) => {
+                                    let _ = event_tx.send(ClientEvent::Error(format!(
+                                        "Screen audio capture unavailable: {err}"
+                                    )));
+                                }
+                            }
+                        }
+
+                        match screen_video::ScreenVideoCapturer::start(
+                            NativeScreenConfig {
+                                share_id,
+                                sender_id: my_user_id,
+                                source_kind,
+                                source_handle,
+                                max_width,
+                                max_height,
+                                fps,
+                                bitrate_bps,
+                            },
+                            Arc::clone(&latest_video_out),
+                            event_tx.clone(),
+                            Some(native_screen_ended_tx.clone()),
+                        ) {
+                            Ok(vcap) => {
+                                screen_video_capturer = Some(vcap);
+                                let _ = out_ctrl_tx.send(ClientControlMsg::StartScreenShare {
+                                    share_id,
+                                    has_app_audio,
+                                });
+                            }
+                            Err(err) => {
+                                screen_audio_capturer = None;
+                                let _ = event_tx.send(ClientEvent::Error(format!(
+                                    "Native screen capture failed: {err}"
+                                )));
+                            }
+                        }
+                    }
+                    ClientCommand::RequestScreenKeyframe(target_user_id) => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::RequestScreenKeyframe {
+                            target_user_id,
                         });
                     }
                     ClientCommand::SendScreenVideo {
@@ -1582,8 +1665,10 @@ pub async fn run_voice_session(
                             hdr.encode(&mut hdr_bytes);
                             packet.extend_from_slice(&hdr_bytes);
                             packet.extend_from_slice(&payload);
-                            *latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()) =
-                                Some(packet);
+                            let mut q = latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner());
+                            q.clear();
+                            q.push_back(packet);
+                            drop(q);
                             latest_video_out.1.notify_one();
                         }
                     }
@@ -1610,8 +1695,9 @@ pub async fn run_voice_session(
                         });
                     }
                     ClientCommand::StopScreenShare { share_id } => {
+                        screen_video_capturer = None;
                         screen_audio_capturer = None;
-                        *latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                        latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
                         let _ = out_ctrl_tx.send(ClientControlMsg::StopScreenShare { share_id });
                     }
                     ClientCommand::SwitchRoom { room_id, password, invite_code } => {
@@ -1703,6 +1789,19 @@ pub async fn run_voice_session(
                     }
                 }
             }
+            Some(ended_share_id) = native_screen_ended_rx.recv() => {
+                if screen_video_capturer.as_ref().is_some_and(|c| c.share_id() == ended_share_id) {
+                    screen_video_capturer = None;
+                    screen_audio_capturer = None;
+                    latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    let _ = out_ctrl_tx.send(ClientControlMsg::StopScreenShare { share_id: ended_share_id });
+                    let _ = event_tx.send(ClientEvent::ScreenShareStopped {
+                        share_id: ended_share_id,
+                        sender_id: my_user_id,
+                        room_id: current_room,
+                    });
+                }
+            }
             ctrl_opt = in_ctrl_rx.recv() => {
                 let Some(msg) = ctrl_opt else {
                     disconnect_reason = "Connection to server ended.".to_string();
@@ -1733,6 +1832,11 @@ pub async fn run_voice_session(
                         let _ = event_tx.send(ClientEvent::ScreenShareStopped {
                             share_id, sender_id, room_id,
                         });
+                    }
+                    ServerControlMsg::ScreenKeyframeRequested { .. } => {
+                        if let Some(cap) = screen_video_capturer.as_ref() {
+                            cap.force_keyframe();
+                        }
                     }
                     ServerControlMsg::ServerStats { stats } => {
                         let _ = event_tx.send(ClientEvent::ServerStats(stats));
@@ -1803,6 +1907,9 @@ pub async fn run_voice_session(
                     }
                     ServerControlMsg::JoinedRoom { room_id, history } => {
                         current_room = room_id;
+                        screen_video_capturer = None;
+                        screen_audio_capturer = None;
+                        latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
                         watching_screen_sender = None;
                         screen_audio_peer = None;
                         // Nie czyścimy peers na sztywno — FrameMixer płynnie wygasi poprzednie gainy,
@@ -2100,8 +2207,9 @@ pub async fn run_voice_session(
                     }
                 }
 
+                let mut screen_audio_frame: Option<([f32; FRAME_SAMPLES], f32)> = None;
                 if let Some((sa_sender_id, sa_peer)) = screen_audio_peer.as_mut() {
-                    if deafened || watching_screen_sender != Some(*sa_sender_id) {
+                    if watching_screen_sender != Some(*sa_sender_id) {
                         let _ = sa_peer.jitter.pop();
                     } else {
                         let mut frame = [0.0f32; FRAME_SAMPLES];
@@ -2119,11 +2227,7 @@ pub async fn run_voice_session(
                             if n < FRAME_SAMPLES {
                                 frame[n..].fill(0.0);
                             }
-                            decoded_frames.push((
-                                (*sa_sender_id as u64) | (1u64 << 32),
-                                frame,
-                                sa_peer.gain,
-                            ));
+                            screen_audio_frame = Some((frame, sa_peer.gain));
                         }
                     }
                 }
@@ -2141,17 +2245,25 @@ pub async fn run_voice_session(
 
                 let sfx_target = if audio.sfx_enabled { audio.sfx_volume } else { 0.0 };
                 let sfx_step = (sfx_target - sfx_gain_current) / FRAME_SAMPLES.max(1) as f32;
+                let stream_audio_gain = screen_audio_frame
+                    .as_ref()
+                    .map(|(_, g)| *g * audio.master_gain)
+                    .unwrap_or(0.0);
 
-                for s in &mut mixed {
+                for (idx, s) in mixed.iter_mut().enumerate() {
                     sfx_gain_current += sfx_step;
-                                        let sfx_s = sfx_queue.pop_front().unwrap_or(0.0);
+                    let sfx_s = sfx_queue.pop_front().unwrap_or(0.0);
                     let lb_s = if !deafened && mic_test_enabled {
                         loopback_queue.pop_front().unwrap_or(0.0)
                     } else {
                         0.0
                     };
                     let mon_s = if sb_monitor && !deafened { sb_mon_queue.pop_front().unwrap_or(0.0) } else { let _ = sb_mon_queue.pop_front(); 0.0 };
-                    *s = (*s + sfx_s * sfx_gain_current + lb_s + mon_s).tanh();
+                    let sa_s = screen_audio_frame
+                        .as_ref()
+                        .map(|(f, _)| f[idx] * stream_audio_gain)
+                        .unwrap_or(0.0);
+                    *s = (*s + sfx_s * sfx_gain_current + lb_s + mon_s + sa_s).tanh();
                 }
 
                 for &sample in &mixed {
@@ -2181,6 +2293,7 @@ pub async fn run_voice_session(
     }
 
     drop(out_ctrl_tx);
+    drop(screen_video_capturer);
     drop(screen_audio_capturer);
     video_tx_task.abort();
     uni_rx_task.abort();

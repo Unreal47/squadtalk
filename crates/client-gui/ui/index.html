@@ -28,7 +28,7 @@
                     <input id="nick-input" type="text" value="Gracz" maxlength="24" spellcheck="false" required />
                 </label>
                 <label class="top-field field-nick" data-i18n-title="conn.passwordTitle" title="Hasło serwera (opcjonalne)">
-                    <input id="server-password-input" type="password" data-i18n-placeholder="conn.passwordOpt" placeholder="Hasło (opcj.)" autocomplete="off" data-i18n-title="conn.passwordTitle" title="Hasło serwera (opcjonalne)" />
+                    <input id="server-password-input" type="password" data-i18n-placeholder="conn.passwordOpt" placeholder="Hasło" autocomplete="off" data-i18n-title="conn.passwordTitle" title="Hasło serwera (opcjonalne)" />
                 </label>
                 <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-dim);cursor:pointer;white-space:nowrap;" data-i18n-title="fav.savePasswordTitle" title="Zapamiętaj hasło serwera w Ulubionych">
                     <input id="save-password-chk" type="checkbox" data-i18n-title="fav.savePasswordTitle" title="Zapamiętaj hasło serwera w Ulubionych" />
@@ -158,8 +158,6 @@
                     <button id="tab-server" class="tab" type="button" data-i18n="tab.serverChat">Czat serwera</button>
                     <button id="tab-channel" class="tab" type="button" data-i18n="tab.channelChat">Czat kanału</button>
                 </div>
-                <input id="chat-search-input" type="search" class="chat-search" data-i18n-placeholder="chat.searchPh" data-i18n-aria-label="chat.searchPh" placeholder="Szukaj w czacie…" />
-                <button id="clear-log-btn" class="link-btn" type="button" data-i18n="btn.clearLogs">Wyczyść logi</button>
             </div>
 
             <div id="log-scroll" class="log-scroll">
@@ -803,7 +801,7 @@
                     <input id="favorite-nick-input" type="text" maxlength="32" />
                 </label>
                 <label class="modal-field">
-                    <span data-i18n="conn.passwordOpt">Hasło serwera (opcjonalne)</span>
+                    <span data-i18n="conn.passwordOpt">Hasło</span>
                     <input id="favorite-password-input" type="password" autocomplete="off" />
                 </label>
                 <label class="modal-field">
@@ -862,6 +860,13 @@
             </div>
             <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
                 <p id="screen-share-limits-info" class="hint-text" style="margin:0;"></p>
+                <div id="share-source-row" class="modal-field">
+                    <span data-i18n="screenShare.sourceLabel">Ekran lub okno</span>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <select id="share-source-select" class="ts-select" style="flex:1;"></select>
+                        <button id="share-source-refresh" type="button" class="btn btn-subtle" data-i18n="screenShare.refreshApps">Odśwież</button>
+                    </div>
+                </div>
                 <label class="modal-field">
                     <span data-i18n="screenShare.resLabel">Rozdzielczość</span>
                     <select id="share-res-select" class="ts-select">
@@ -898,7 +903,7 @@
             </div>
             <div class="modal-foot">
                 <button type="button" class="btn btn-subtle" data-close="screen-share-modal" data-i18n="btn.cancel">Anuluj</button>
-                <button id="share-start-confirm-btn" type="submit" class="btn btn-accent" data-i18n="screenShare.pickWindow">Wybierz ekran lub okno</button>
+                <button id="share-start-confirm-btn" type="submit" class="btn btn-accent" data-i18n="screenShare.startConfirm">Rozpocznij udostępnianie</button>
             </div>
         </form>
     </div>

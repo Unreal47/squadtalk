@@ -324,9 +324,11 @@ test("screen share preview stays closed when dismissed and live badge appears in
     const view = new DataView(frame);
     view.setBigUint64(0, 42n, false);
     view.setUint32(8, 2, false);
+    view.setUint32(12, 0, false);
     view.setUint16(16, 1280, false);
     view.setUint16(18, 720, false);
     view.setUint8(20, 1);
+    const frameQueue = [frame];
 
     const state = {
         connected: true,
@@ -351,7 +353,8 @@ test("screen share preview stays closed when dismissed and live badge appears in
             core: {
                 invoke: async (cmd, args) => {
                     invoked.push([cmd, args]);
-                    return cmd === "take_screen_frame" ? frame : null;
+                    if (cmd === "take_screen_frame") return frameQueue.shift() || new ArrayBuffer(0);
+                    return null;
                 },
             },
             event: {
@@ -397,6 +400,7 @@ test("screen share preview stays closed when dismissed and live badge appears in
     assert.equal(invoked.some(([cmd, args]) => cmd === "watch_screen_share" && args?.senderId === null), true);
 
     // Subsequent frames from dismissed peer #2 must NOT reopen the preview.
+    frameQueue.push(frame);
     const callsBefore = invoked.length;
     await listeners["squad:screen-frame-ready"]({ payload: { shareId: 42, senderId: 2 } });
     assert.equal(elements.get("screen-share-overlay").classList.contains("hidden"), true);
@@ -434,4 +438,173 @@ test("screen share preview stays closed when dismissed and live badge appears in
     const peerRow = treeEl.children.find((c) => c.dataset?.selId === "2");
     const badges = peerRow.children[2];
     assert.equal(badges.children.some((b) => b.className === "row-live"), true);
+});
+
+test("H.264 Annex-B parser and WebCodecs decoder decode keyframes and request keyframe on gap", async () => {
+    const listeners = {};
+    const invoked = [];
+    const decodedChunks = [];
+    const configuredCodecs = [];
+    const elements = new Map();
+    const makeEl = (id) => {
+        const el = element();
+        el.id = id;
+        el.style = {};
+        el.dataset = {};
+        el.width = 0;
+        el.height = 0;
+        el.classList.toggle = (cls, force) => {
+            if (force === undefined) {
+                if (el.classList.contains(cls)) el.classList.remove(cls);
+                else el.classList.add(cls);
+            } else if (force) el.classList.add(cls);
+            else el.classList.remove(cls);
+        };
+        el.setAttribute = () => {};
+        el.querySelector = () => makeEl(`${id}-span`);
+        el.getContext = () => ({ drawImage() {}, clearRect() {} });
+        return el;
+    };
+    for (const id of [
+        "screen-share-btn", "screen-share-modal", "screen-share-form", "screen-share-limits-info",
+        "share-source-select", "share-source-refresh", "share-res-select", "share-fps-select",
+        "share-audio-mode", "share-audio-app-row", "share-audio-app", "share-audio-refresh",
+        "screen-share-overlay", "screen-share-canvas", "screen-share-title", "screen-share-meta",
+        "screen-share-volume", "screen-share-volume-val", "screen-share-close", "screen-share-fullscreen",
+    ]) {
+        const el = makeEl(id);
+        if (id === "screen-share-overlay") el.classList.add("hidden");
+        elements.set(id, el);
+    }
+
+    const frameQueue = [];
+    const mkH264Frame = (seq, codec, payloadBytes) => {
+        const buf = new ArrayBuffer(21 + payloadBytes.length);
+        const view = new DataView(buf);
+        view.setBigUint64(0, 77n, false);
+        view.setUint32(8, 2, false);
+        view.setUint32(12, seq, false);
+        view.setUint16(16, 1920, false);
+        view.setUint16(18, 1080, false);
+        view.setUint8(20, codec);
+        new Uint8Array(buf, 21).set(payloadBytes);
+        return buf;
+    };
+
+    const state = {
+        connected: true,
+        userId: 1,
+        roomId: 1,
+        role: "user",
+        userGroups: [],
+        channels: [{ id: 1, name: "Lobby", minRole: "user", allowedGroups: [] }],
+        users: [
+            { userId: 1, nick: "Me", roomId: 1, screenSharing: false },
+            { userId: 2, nick: "Peer", roomId: 1, screenSharing: true },
+        ],
+        selected: { kind: "channel", id: 1 },
+        screenShare: { enabled: true, maxWidth: 1920, maxHeight: 1080, maxFps: 60, maxQuality: 90, maxBandwidthMbps: 25 },
+        isSharingScreen: false,
+        watchingScreenSenderId: null,
+    };
+
+    let nowMs = 1000;
+    const windowObj = {
+        __TAURI__: {
+            core: {
+                invoke: async (cmd, args) => {
+                    invoked.push([cmd, args]);
+                    if (cmd === "take_screen_frame") return frameQueue.shift() || new ArrayBuffer(0);
+                    return null;
+                },
+            },
+            event: {
+                listen: (name, fn) => { listeners[name] = fn; },
+            },
+        },
+        addEventListener() {},
+    };
+
+    class MockVideoDecoder {
+        constructor(init) {
+            this.init = init;
+            this.state = "unconfigured";
+            this.decodeQueueSize = 0;
+        }
+        configure(cfg) {
+            configuredCodecs.push(cfg.codec);
+            this.state = "configured";
+        }
+        decode(chunk) {
+            decodedChunks.push(chunk.type);
+            this.init.output({
+                displayWidth: 1920,
+                displayHeight: 1080,
+                close() {},
+            });
+        }
+        close() {
+            this.state = "closed";
+        }
+    }
+
+    class MockEncodedVideoChunk {
+        constructor(init) {
+            this.type = init.type;
+            this.timestamp = init.timestamp;
+            this.data = init.data;
+        }
+    }
+
+    const context = vm.createContext({
+        state,
+        window: windowObj,
+        globalThis: windowObj,
+        document: {
+            getElementById: (id) => elements.get(id) || makeEl(id),
+            addEventListener() {},
+            fullscreenElement: null,
+            createElement: () => makeEl("dyn"),
+        },
+        performance: { now: () => nowMs },
+        VideoDecoder: MockVideoDecoder,
+        EncodedVideoChunk: MockEncodedVideoChunk,
+        ArrayBuffer,
+        DataView,
+        Uint8Array,
+        BigInt,
+        Map,
+        Set,
+        renderDetails() {},
+        getUser: (uid) => state.users.find((u) => u.userId === uid),
+        t: (key) => key,
+    });
+
+    vm.runInContext(source.slice(source.indexOf("// === Screen sharing ===")), context);
+
+    // SPS Main Profile Level 4.2 (0x4D, 0x40, 0x2A) with 4-byte Annex-B start code
+    const spsKeyPayload = new Uint8Array([0, 0, 0, 1, 0x67, 0x4D, 0x40, 0x2A, 0x99, 0, 0, 0, 1, 0x65, 0x88]);
+    assert.equal(windowObj.squadScreenShare.parseH264CodecFromAnnexB(spsKeyPayload), "avc1.4D402A");
+
+    // 1. Delta before keyframe triggers request_screen_keyframe and is skipped
+    frameQueue.push(mkH264Frame(0, 4, new Uint8Array([0, 0, 0, 1, 0x41, 0x01])));
+    await listeners["squad:screen-frame-ready"]({ payload: { shareId: 77, senderId: 2 } });
+    assert.equal(decodedChunks.length, 0);
+    assert.equal(invoked.some(([cmd, args]) => cmd === "request_screen_keyframe" && args?.targetUserId === 2), true);
+
+    // 2. Keyframe + sequential delta decode cleanly
+    nowMs += 1000;
+    frameQueue.push(mkH264Frame(1, 3, spsKeyPayload));
+    frameQueue.push(mkH264Frame(2, 4, new Uint8Array([0, 0, 0, 1, 0x41, 0x02])));
+    await listeners["squad:screen-frame-ready"]({ payload: { shareId: 77, senderId: 2 } });
+    assert.deepEqual(configuredCodecs, ["avc1.4D402A"]);
+    assert.deepEqual(decodedChunks, ["key", "delta"]);
+
+    // 3. Sequence gap (seq 5 instead of 3) stops feeding broken deltas and requests a keyframe
+    const kfReqCountBefore = invoked.filter(([cmd]) => cmd === "request_screen_keyframe").length;
+    frameQueue.push(mkH264Frame(5, 4, new Uint8Array([0, 0, 0, 1, 0x41, 0x03])));
+    await listeners["squad:screen-frame-ready"]({ payload: { shareId: 77, senderId: 2 } });
+    assert.equal(decodedChunks.length, 2);
+    const kfReqCountAfter = invoked.filter(([cmd]) => cmd === "request_screen_keyframe").length;
+    assert.equal(kfReqCountAfter, kfReqCountBefore + 1);
 });

@@ -23,8 +23,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use client_core::{
     list_audio_devices, list_screen_audio_sources as core_list_screen_audio_sources,
-    run_voice_session, AudioSettings, ClientCommand, ClientConfig, ClientEvent, LinkStats,
-    ProcessMonitor, ScreenAudioCaptureMode, ScreenAudioSource, SfxKind,
+    list_screen_capture_sources as core_list_screen_capture_sources, run_voice_session,
+    AudioSettings, ClientCommand, ClientConfig, ClientEvent, LinkStats, ProcessMonitor,
+    ScreenAudioCaptureMode, ScreenAudioSource, ScreenCaptureSource, SfxKind,
 };
 use protocol::{
     ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerGroup, ServerRole, ServerStats,
@@ -540,7 +541,7 @@ struct AppState {
     snapshot: Arc<Mutex<GuiSnapshot>>,
     messages: Arc<Mutex<ChatSyncDto>>,
     tray_visual: Arc<Mutex<TrayVisual>>,
-    latest_screen_frame: Arc<Mutex<Option<ScreenFrameSlot>>>,
+    latest_screen_frame: Arc<Mutex<std::collections::VecDeque<ScreenFrameSlot>>>,
 }
 
 fn push_log(snap: &mut GuiSnapshot, seq_arc: &Arc<Mutex<u64>>, kind: &str, text: String) {
@@ -874,7 +875,10 @@ fn connect(
                     }
                 }
                 ClientEvent::JoinedRoom { room_id, history } => {
-                    *screen_frame_ref.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    screen_frame_ref
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clear();
                     let ver = {
                         let mut m = msg_ref.lock().unwrap_or_else(|e| e.into_inner());
                         m.channel_messages = history;
@@ -1043,7 +1047,10 @@ fn connect(
                     );
                 }
                 ClientEvent::Disconnected { reason, lost } => {
-                    *screen_frame_ref.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    screen_frame_ref
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clear();
                     {
                         let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                         if s.session_id == session_id {
@@ -1113,8 +1120,9 @@ fn connect(
                     codec,
                     payload,
                 } => {
-                    *screen_frame_ref.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(ScreenFrameSlot {
+                    {
+                        let mut q = screen_frame_ref.lock().unwrap_or_else(|e| e.into_inner());
+                        let slot = ScreenFrameSlot {
                             share_id,
                             sender_id,
                             sequence,
@@ -1122,7 +1130,14 @@ fn connect(
                             height,
                             codec,
                             payload,
-                        });
+                        };
+                        if codec != protocol::SCREEN_CODEC_H264_DELTA {
+                            q.clear();
+                            q.push_back(slot);
+                        } else if q.len() < 12 {
+                            q.push_back(slot);
+                        }
+                    }
                     let _ = app_for_ev.emit(
                         "squad:screen-frame-ready",
                         serde_json::json!({
@@ -1685,6 +1700,46 @@ fn list_screen_audio_sources() -> Vec<ScreenAudioSource> {
 }
 
 #[tauri::command]
+fn list_screen_capture_sources() -> Vec<ScreenCaptureSource> {
+    core_list_screen_capture_sources()
+}
+
+#[tauri::command]
+fn start_native_screen_share(
+    share_id: u64,
+    source_kind: String,
+    source_handle: i64,
+    max_width: u32,
+    max_height: u32,
+    fps: u32,
+    bitrate_bps: u32,
+    audio_mode: Option<String>,
+    target_pid: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let mode =
+        ScreenAudioCaptureMode::from_parts(audio_mode.as_deref().unwrap_or("none"), target_pid);
+    send_cmd(
+        &state,
+        ClientCommand::StartNativeScreenShare {
+            share_id,
+            source_kind,
+            source_handle,
+            max_width: max_width.clamp(640, 7680),
+            max_height: max_height.clamp(360, 4320),
+            fps: fps.clamp(1, 120),
+            bitrate_bps: bitrate_bps.clamp(500_000, 100_000_000),
+            audio_mode: mode,
+        },
+    )
+}
+
+#[tauri::command]
+fn request_screen_keyframe(target_user_id: u32, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::RequestScreenKeyframe(target_user_id))
+}
+
+#[tauri::command]
 fn start_screen_share(
     share_id: u64,
     audio_mode: Option<String>,
@@ -1746,7 +1801,7 @@ fn take_screen_frame(state: State<'_, AppState>) -> tauri::ipc::Response {
         .latest_screen_frame
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .take();
+        .pop_front();
     let Some(frame) = slot else {
         return tauri::ipc::Response::new(Vec::new());
     };
@@ -1764,10 +1819,11 @@ fn take_screen_frame(state: State<'_, AppState>) -> tauri::ipc::Response {
 #[tauri::command]
 fn watch_screen_share(sender_id: Option<u32>, state: State<'_, AppState>) -> Result<(), String> {
     if sender_id.is_none() {
-        *state
+        state
             .latest_screen_frame
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
     send_cmd(&state, ClientCommand::WatchScreenShare(sender_id))
 }
@@ -2517,7 +2573,9 @@ fn main() {
             snapshot: Arc::new(Mutex::new(GuiSnapshot::default())),
             messages: Arc::new(Mutex::new(ChatSyncDto::default())),
             tray_visual: Arc::new(Mutex::new(TrayVisual::Offline)),
-            latest_screen_frame: Arc::new(Mutex::new(None)),
+            latest_screen_frame: Arc::new(Mutex::new(std::collections::VecDeque::with_capacity(
+                12,
+            ))),
         })
         .setup(|app| {
             let show_i = MenuItem::with_id(
@@ -2680,6 +2738,9 @@ fn main() {
             update_channel,
             update_server_settings,
             list_screen_audio_sources,
+            list_screen_capture_sources,
+            start_native_screen_share,
+            request_screen_keyframe,
             start_screen_share,
             send_screen_frame_bin,
             take_screen_frame,

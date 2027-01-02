@@ -12,7 +12,7 @@
 - **Low-latency voice** - clear mute/deafen controls, voice activity detection, microphone noise suppression, automatic gain control, push-to-talk, and a system tray.
 - **Channel and server chat** - searchable server history and separate channel conversations.
 - **Private P2P rooms** - join or create end-to-end-encrypted P2P rooms with invite codes.
-- **Screen sharing** - share a screen, display, or application window with channel peers over binary QUIC streams with a `LIVE` indicator, fullscreen preview, and Windows per-application/game audio isolation (excluding SquadTalk so users never hear themselves).
+- **Screen sharing** - share a display or application window at up to 60 FPS using native Windows Graphics Capture, D3D11 GPU scaling, Media Foundation H.264 encoding, WebCodecs decoding over binary QUIC streams, `LIVE` channel indicators, fullscreen preview, and Windows per-application/game audio isolation (excluding SquadTalk so users never hear themselves).
 - **Native moderation** - role and group permissions, kick, ban, timeout, mute, deafen, moving users, and owner-controlled server settings.
 - **Portable P2P and dedicated server modes** - use a small peer-to-peer room for quick calls or a persistent server for a community or team.
 - **English and Polish interface** - runtime language switching.

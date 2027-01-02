@@ -403,25 +403,37 @@ impl ChannelRecord {
 }
 
 struct ScreenVideoMailbox {
-    frame: Mutex<Option<Arc<Vec<u8>>>>,
+    frames: Mutex<VecDeque<Arc<Vec<u8>>>>,
     notify: Notify,
 }
 
 impl ScreenVideoMailbox {
     fn new() -> Self {
         Self {
-            frame: Mutex::new(None),
+            frames: Mutex::new(VecDeque::with_capacity(6)),
             notify: Notify::new(),
         }
     }
 
-    fn replace(&self, packet: Arc<Vec<u8>>) {
-        *self.frame.lock().unwrap_or_else(|e| e.into_inner()) = Some(packet);
+    fn push(&self, packet: Arc<Vec<u8>>) {
+        let is_delta = packet.get(25).copied() == Some(protocol::SCREEN_CODEC_H264_DELTA);
+        let mut guard = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        if !is_delta {
+            // Keyframe or intra-frame supersedes any older unread frames.
+            guard.clear();
+            guard.push_back(packet);
+        } else if guard.len() < 6 {
+            guard.push_back(packet);
+        }
+        drop(guard);
         self.notify.notify_one();
     }
 
     fn take(&self) -> Option<Arc<Vec<u8>>> {
-        self.frame.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.frames
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front()
     }
 }
 
@@ -1526,7 +1538,7 @@ async fn handle_client(
                         let peers = st
                             .clients
                             .values()
-                            .filter(|c| c.user_id != user_id && c.room_id == room && !c.deafened)
+                            .filter(|c| c.user_id != user_id && c.room_id == room)
                             .map(|c| c.conn.clone())
                             .collect();
                         (room, peers)
@@ -1602,9 +1614,11 @@ async fn handle_client(
                 if fps_count > st.screen_share.max_fps.saturating_add(2) {
                     continue;
                 }
-                let budget_bytes = (st.screen_share.max_bandwidth_mbps as u64) * 125_000;
+                let is_key = hdr.codec != protocol::SCREEN_CODEC_H264_DELTA;
+                let budget_bytes =
+                    ((st.screen_share.max_bandwidth_mbps as u64) * 125_000).saturating_add(512_000);
                 let burst_limit = budget_bytes.saturating_add((payload_len as u64) * 2);
-                if bw_bytes.saturating_add(payload_len as u64) > burst_limit {
+                if !is_key && bw_bytes.saturating_add(payload_len as u64) > burst_limit {
                     continue;
                 }
                 bw_bytes = bw_bytes.saturating_add(payload_len as u64);
@@ -1629,7 +1643,7 @@ async fn handle_client(
             packet[..protocol::SCREEN_FRAME_HEADER_LEN].copy_from_slice(&stamped_hdr);
             let shared = Arc::new(packet);
             for slot in recipients {
-                slot.replace(Arc::clone(&shared));
+                slot.push(Arc::clone(&shared));
             }
         }
     });
@@ -3020,7 +3034,7 @@ async fn handle_client(
                     None => continue,
                 };
                 for client in st.clients.values_mut() {
-                    if client.user_id != user_id && client.room_id == room_id && !client.deafened {
+                    if client.user_id != user_id && client.room_id == room_id {
                         client.send_or_drop(ServerControlMsg::ScreenAudioFrame {
                             share_id,
                             sender_id: user_id,
@@ -3049,6 +3063,19 @@ async fn handle_client(
                             share_id,
                             sender_id: user_id,
                             room_id,
+                        });
+                    }
+                }
+            }
+            ClientControlMsg::RequestScreenKeyframe { target_user_id } => {
+                let st = lock_state(&state);
+                let Some(my_room) = st.clients.get(&user_id).map(|c| c.room_id) else {
+                    continue;
+                };
+                if let Some(target) = st.clients.get(&target_user_id) {
+                    if target.room_id == my_room && target.screen_sharing.is_some() {
+                        target.send_or_drop(ServerControlMsg::ScreenKeyframeRequested {
+                            requester_id: user_id,
                         });
                     }
                 }

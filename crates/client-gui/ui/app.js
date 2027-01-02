@@ -125,11 +125,6 @@ document.addEventListener("keydown", (e) => {
 els.tabEvents.addEventListener("click", () => { state.activeTab = "events"; renderTopbar(); renderBottom(); });
 els.tabServer.addEventListener("click", () => { state.activeTab = "server"; renderTopbar(); renderBottom(); });
 els.tabChannel.addEventListener("click", () => { state.activeTab = "channel"; renderTopbar(); renderBottom(); });
-els.chatSearchInput.addEventListener("input", () => {
-    state.chatSearch = els.chatSearchInput.value;
-    renderBottom();
-});
-els.clearLogBtn.addEventListener("click", () => { state.logs = []; if (state.activeTab === "events") renderBottom(); });
 
 els.attachBtn.addEventListener("click", () => els.fileInput.click());
 els.fileInput.addEventListener("change", () => {

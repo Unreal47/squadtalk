@@ -82,7 +82,7 @@ pub fn list_screen_audio_sources() -> Vec<ScreenAudioSource> {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use super::*;
     use std::collections::{HashMap, HashSet};
     use std::ffi::OsString;
@@ -127,7 +127,7 @@ mod win {
         }
     }
 
-    fn query_exe_name(pid: u32) -> Option<String> {
+    pub(crate) fn query_exe_name(pid: u32) -> Option<String> {
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let mut buf = [0u16; 512];
@@ -156,7 +156,7 @@ mod win {
         }
     }
 
-    fn active_audio_pids() -> HashSet<u32> {
+    pub(crate) fn active_audio_pids() -> HashSet<u32> {
         let mut pids = HashSet::new();
         unsafe {
             let com_hr = CoInitializeEx(None, COINIT_MULTITHREADED);

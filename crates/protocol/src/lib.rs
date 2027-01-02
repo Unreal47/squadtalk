@@ -17,6 +17,8 @@ pub const SCREEN_FRAME_VERSION: u8 = 1;
 pub const SCREEN_FRAME_HEADER_LEN: usize = 30;
 pub const SCREEN_CODEC_JPEG: u8 = 1;
 pub const SCREEN_CODEC_WEBP: u8 = 2;
+pub const SCREEN_CODEC_H264_KEY: u8 = 3;
+pub const SCREEN_CODEC_H264_DELTA: u8 = 4;
 pub const DEFAULT_SCREEN_MAX_WIDTH: u32 = 1920;
 pub const DEFAULT_SCREEN_MAX_HEIGHT: u32 = 1080;
 pub const DEFAULT_SCREEN_MAX_FPS: u32 = 60;
@@ -126,7 +128,7 @@ impl ScreenFrameHeader {
             return None;
         }
         let codec = buf[25];
-        if codec != SCREEN_CODEC_JPEG && codec != SCREEN_CODEC_WEBP {
+        if !(SCREEN_CODEC_JPEG..=SCREEN_CODEC_H264_DELTA).contains(&codec) {
             return None;
         }
         let payload_len = u32::from_be_bytes([buf[26], buf[27], buf[28], buf[29]]);
@@ -502,6 +504,9 @@ pub enum ClientControlMsg {
     StopScreenShare {
         share_id: u64,
     },
+    RequestScreenKeyframe {
+        target_user_id: u32,
+    },
     RotateAdminToken,
     /// Only send when `Welcome::supports_stats` is set; older servers drop unknown messages.
     GetServerStats,
@@ -667,6 +672,9 @@ pub enum ServerControlMsg {
         share_id: u64,
         sender_id: u32,
         room_id: u16,
+    },
+    ScreenKeyframeRequested {
+        requester_id: u32,
     },
     #[serde(rename_all = "camelCase")]
     Welcome {

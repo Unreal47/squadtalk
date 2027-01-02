@@ -1176,17 +1176,7 @@ function renderBottom() {
                 : t("chat.connectPrompt");
             els.logList.appendChild(empty);
         }
-        const search = state.chatSearch.trim().toLowerCase();
-        const filteredMsgs = search
-            ? msgs.filter((msg) => `${msg.senderNick} ${msg.text || ""}`.toLowerCase().includes(search))
-            : msgs;
-        if (filteredMsgs.length === 0) {
-            const empty = document.createElement("div");
-            empty.className = "log-row";
-            empty.textContent = search ? t("chat.noSearchResults") : t("chat.empty");
-            els.logList.appendChild(empty);
-        }
-        for (const msg of filteredMsgs) {
+        for (const msg of msgs) {
             const box = document.createElement("div");
             box.className = "chat-entry";
             box.dataset.messageId = String(msg.id);

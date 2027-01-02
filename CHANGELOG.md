@@ -4,6 +4,15 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.75] - 2027-01-02
+
+### Changes
+- Added a native Rust screen-streaming pipeline for Windows using Windows Graphics Capture, D3D11 GPU color conversion, Media Foundation H.264 encoding (60 FPS Full HD without WebView2 background throttling), and hardware-accelerated WebCodecs `VideoDecoder` playback.
+- Added native display and application window selection inside the screen-share modal with automatic audio PID matching and automatic stream shutdown when a shared window closes.
+- Added keyframe-preserving `VecDeque` video mailboxes and `RequestScreenKeyframe` / `ScreenKeyframeRequested` recovery across protocol, server, and client.
+- Fixed deafened (`deafened`) clients muting watched screen-share audio: voice chat mute/deafen no longer blocks `PacketType::ScreenAudio`.
+- Removed the chat search input, log clear button, and `(opt.)` / `(opcj.)` suffix from password fields.
+
 ## [0.5.74] - 2027-01-02
 
 ### Changes
