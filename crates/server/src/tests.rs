@@ -847,17 +847,94 @@ async fn screen_frames_bypass_control_request_limit() {
     })
     .await
     .unwrap();
-    let (_sender_endpoint, _sender_conn, mut sender_send, _sender_recv, _) =
+    let (_sender_endpoint, sender_conn, mut sender_send, mut sender_recv, sender_id) =
         connect_identity(&server, &sender).await;
-    let (_viewer_endpoint, _viewer_conn, _viewer_send, mut viewer_recv, _) =
+    let (_viewer_endpoint, viewer_conn, _viewer_send, mut viewer_recv, _) =
         connect_identity(&server, &viewer).await;
 
     net::send_control(
         &mut sender_send,
-        &ClientControlMsg::StartScreenShare { share_id: 42 },
+        &ClientControlMsg::StartScreenShare {
+            share_id: 42,
+            has_app_audio: true,
+        },
     )
     .await
     .unwrap();
+
+    // Viewer should see `screen_sharing: true` in user state and `ScreenShareStarted`.
+    receive_matching(&mut viewer_recv, |msg| match msg {
+        ServerControlMsg::StateUpdated { users, .. }
+        | ServerControlMsg::StateDelta { users, .. } => users
+            .iter()
+            .any(|u| u.user_id == sender_id && u.screen_sharing),
+        _ => false,
+    })
+    .await;
+
+    // Binary QUIC uni-stream video frame must reach viewer and NOT echo back to sender.
+    let payload = b"raw-jpeg-frame-bytes";
+    let hdr = protocol::ScreenFrameHeader {
+        share_id: 42,
+        sender_id: 0,
+        sequence: 77,
+        width: 1280,
+        height: 720,
+        codec: protocol::SCREEN_CODEC_JPEG,
+        payload_len: payload.len() as u32,
+    };
+    let mut hdr_bytes = [0u8; protocol::SCREEN_FRAME_HEADER_LEN];
+    hdr.encode(&mut hdr_bytes);
+    let mut uni = sender_conn.open_uni().await.unwrap();
+    uni.write_all(&hdr_bytes).await.unwrap();
+    uni.write_all(payload).await.unwrap();
+    uni.finish().unwrap();
+
+    let mut rx_uni = tokio::time::timeout(Duration::from_secs(5), viewer_conn.accept_uni())
+        .await
+        .expect("viewer did not receive binary screen uni stream")
+        .unwrap();
+    let mut rx_hdr = [0u8; protocol::SCREEN_FRAME_HEADER_LEN];
+    rx_uni.read_exact(&mut rx_hdr).await.unwrap();
+    let decoded_hdr = protocol::ScreenFrameHeader::decode(&rx_hdr).unwrap();
+    assert_eq!(decoded_hdr.share_id, 42);
+    assert_eq!(decoded_hdr.sender_id, sender_id);
+    assert_eq!(decoded_hdr.sequence, 77);
+    let mut rx_payload = vec![0u8; decoded_hdr.payload_len as usize];
+    rx_uni.read_exact(&mut rx_payload).await.unwrap();
+    assert_eq!(&rx_payload, payload);
+
+    // Sender must NOT receive its own binary video frame.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(120), sender_conn.accept_uni())
+            .await
+            .is_err()
+    );
+
+    // `PacketType::ScreenAudio` datagram must reach viewer and NOT echo back to sender.
+    let mut pkt = [0u8; MAX_UDP_PACKET];
+    let len = protocol::encode(
+        &protocol::PacketHeader::screen_audio(1, 0, 10, 960),
+        b"screen-opus",
+        &mut pkt,
+    )
+    .unwrap();
+    sender_conn
+        .send_datagram(Bytes::copy_from_slice(&pkt[..len]))
+        .unwrap();
+    let dgram = tokio::time::timeout(Duration::from_secs(5), viewer_conn.read_datagram())
+        .await
+        .expect("viewer did not receive screen audio datagram")
+        .unwrap();
+    let (aud_hdr, aud_payload) = protocol::decode(&dgram).unwrap();
+    assert_eq!(aud_hdr.packet_type, protocol::PacketType::ScreenAudio);
+    assert_eq!(aud_hdr.sender_id, sender_id);
+    assert_eq!(aud_payload, b"screen-opus");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), sender_conn.read_datagram())
+            .await
+            .is_err()
+    );
 
     for sequence in 0..30 {
         net::send_control(
@@ -886,6 +963,25 @@ async fn screen_frames_bypass_control_request_limit() {
     )
     .await
     .unwrap();
+
+    // Sender must not get legacy frames/errors back.
+    assert!(tokio::time::timeout(Duration::from_millis(80), async {
+        loop {
+            let msg = net::recv_control::<ServerControlMsg>(&mut sender_recv)
+                .await
+                .ok()?;
+            if matches!(
+                msg,
+                ServerControlMsg::ScreenFrame { .. }
+                    | ServerControlMsg::ScreenAudioFrame { .. }
+                    | ServerControlMsg::Error { .. }
+            ) {
+                return Some(msg);
+            }
+        }
+    })
+    .await
+    .is_err());
 
     let frame = receive_matching(&mut viewer_recv, |msg| {
         matches!(msg, ServerControlMsg::ScreenFrame { sequence: 29, .. })

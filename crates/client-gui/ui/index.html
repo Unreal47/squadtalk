@@ -641,11 +641,15 @@
                             </label>
                             <label class="modal-field">
                                 <span data-i18n="screenShare.maxFps">Maks. FPS</span>
-                                <input id="screen-share-fps" type="number" min="1" max="60" value="30" required />
+                                <input id="screen-share-fps" type="number" min="1" max="120" value="60" required />
+                            </label>
+                            <label class="modal-field">
+                                <span data-i18n="screenShare.maxQuality">Maks. jakość (%)</span>
+                                <input id="screen-share-quality" type="number" min="10" max="100" value="90" required />
                             </label>
                             <label class="modal-field">
                                 <span data-i18n="screenShare.maxBandwidth">Maks. przepustowość na kanał (Mb/s)</span>
-                                <input id="screen-share-bandwidth" type="number" min="1" max="100" value="12" required />
+                                <input id="screen-share-bandwidth" type="number" min="1" max="500" value="25" required />
                             </label>
                             <button type="submit" class="btn btn-accent" data-i18n="channel.save">Zapisz</button>
                         </form>
@@ -849,17 +853,85 @@
         <img id="lightbox-img" data-i18n-alt="chat.enlargedImage" alt="Powiększony obraz" />
     </div>
 
-    <div id="screen-share-overlay" class="hidden" style="position:fixed;inset:18px;z-index:10020;background:#020617;border:1px solid #334155;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.45);overflow:hidden;display:flex;flex-direction:column;">
-        <div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #334155;">
-            <strong id="screen-share-title" style="flex:1;font-size:12px;" data-i18n="screenShare.previewTitle">Udostępnianie ekranu</strong>
+    <!-- Modal: Udostępnianie ekranu (wybór dźwięku aplikacji/gry i jakości) -->
+    <div id="screen-share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <form id="screen-share-form" class="modal-box">
+            <div class="modal-head">
+                <span data-i18n="screenShare.modalTitle">Udostępnij ekran lub okno</span>
+                <button type="button" class="link-btn modal-close" data-close="screen-share-modal" data-i18n-title="btn.close" title="Zamknij" aria-label="Zamknij">×</button>
+            </div>
+            <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+                <p id="screen-share-limits-info" class="hint-text" style="margin:0;"></p>
+                <label class="modal-field">
+                    <span data-i18n="screenShare.resLabel">Rozdzielczość</span>
+                    <select id="share-res-select" class="ts-select">
+                        <option value="max" data-i18n="screenShare.resMax">Maksymalna dozwolona przez serwer</option>
+                        <option value="1080">1920 × 1080 (Full HD)</option>
+                        <option value="720">1280 × 720 (HD)</option>
+                    </select>
+                </label>
+                <label class="modal-field">
+                    <span data-i18n="screenShare.fpsLabel">Płynność (FPS)</span>
+                    <select id="share-fps-select" class="ts-select">
+                        <option value="max" data-i18n="screenShare.fpsMax">Maksymalna dozwolona przez serwer</option>
+                        <option value="60">60 FPS</option>
+                        <option value="30">30 FPS</option>
+                        <option value="15">15 FPS</option>
+                    </select>
+                </label>
+                <label class="modal-field">
+                    <span data-i18n="screenShare.audioModeLabel">Źródło dźwięku</span>
+                    <select id="share-audio-mode" class="ts-select">
+                        <option value="app" data-i18n="screenShare.audioModeApp">Tylko wybrana aplikacja / gra (bez echa)</option>
+                        <option value="system_no_self" data-i18n="screenShare.audioModeSystem">Dźwięk systemu (bez SquadTalk)</option>
+                        <option value="none" data-i18n="screenShare.audioModeNone">Bez dźwięku</option>
+                    </select>
+                </label>
+                <div id="share-audio-app-row" class="modal-field">
+                    <span data-i18n="screenShare.audioAppLabel">Aplikacja / gra</span>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <select id="share-audio-app" class="ts-select" style="flex:1;"></select>
+                        <button id="share-audio-refresh" type="button" class="btn btn-subtle" data-i18n="screenShare.refreshApps">Odśwież</button>
+                    </div>
+                    <small class="hint-text" data-i18n="screenShare.audioIsolationHint">Mikrofon i głosy innych osób na kanale nie są przesyłane w strumieniu ekranu.</small>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn btn-subtle" data-close="screen-share-modal" data-i18n="btn.cancel">Anuluj</button>
+                <button id="share-start-confirm-btn" type="submit" class="btn btn-accent" data-i18n="screenShare.pickWindow">Wybierz ekran lub okno</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="screen-share-overlay" class="screen-share-overlay hidden">
+        <div class="screen-share-head">
+            <strong id="screen-share-title" class="screen-share-title" data-i18n="screenShare.previewTitle">Udostępnianie ekranu</strong>
+            <span id="screen-share-meta" class="screen-share-meta"></span>
+            <label class="screen-share-vol" data-i18n-title="screenShare.streamVolumeTitle" title="Głośność dźwięku udostępnianej aplikacji">
+                <span data-i18n="screenShare.streamVolume">Dźwięk:</span>
+                <input id="screen-share-volume" type="range" min="0" max="200" step="5" value="100" />
+                <span id="screen-share-volume-val">100%</span>
+            </label>
             <button id="screen-share-fullscreen" type="button" class="btn btn-subtle" style="padding:4px 8px;" data-i18n="screenShare.fullscreen">Pełny ekran</button>
             <button id="screen-share-close" type="button" class="btn btn-subtle" style="padding:4px 8px;" data-i18n="btn.close">Zamknij</button>
         </div>
-        <img id="screen-share-image" alt="Udostępniany ekran" style="display:block;width:100%;height:calc(100% - 43px);object-fit:contain;background:#020617;" />
+        <div class="screen-share-stage">
+            <canvas id="screen-share-canvas" class="screen-share-canvas"></canvas>
+        </div>
     </div>
 
     <script src="i18n.js"></script>
     <script src="theme.js"></script>
+    <script src="state.js"></script>
+    <script src="audio.js"></script>
+    <script src="favorites.js"></script>
+    <script src="admin.js"></script>
+    <script src="ui-render.js"></script>
+    <script src="soundboard.js"></script>
+    <script src="p2p.js"></script>
+    <script src="updater.js"></script>
+    <script src="poke.js"></script>
+    <script src="screen-share.js"></script>
     <script src="app.js"></script>
     <script src="perf.js"></script>
     <script src="version.js"></script>

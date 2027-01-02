@@ -17,7 +17,15 @@ pub struct OpusEncoder {
 
 impl OpusEncoder {
     pub fn new(bitrate_bps: i32) -> Result<Self, DspError> {
-        let mut inner = Encoder::new(SAMPLE_RATE, Channels::Mono, Application::Voip)?;
+        Self::with_application(bitrate_bps, Application::Voip)
+    }
+
+    pub fn new_audio(bitrate_bps: i32) -> Result<Self, DspError> {
+        Self::with_application(bitrate_bps, Application::Audio)
+    }
+
+    fn with_application(bitrate_bps: i32, app: Application) -> Result<Self, DspError> {
+        let mut inner = Encoder::new(SAMPLE_RATE, Channels::Mono, app)?;
         inner.set_bitrate(Bitrate::Bits(bitrate_bps))?;
         inner.set_vbr(true)?;
         inner.set_inband_fec(true)?;

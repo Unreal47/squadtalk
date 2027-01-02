@@ -12,7 +12,7 @@
 - **Low-latency voice** - clear mute/deafen controls, voice activity detection, microphone noise suppression, automatic gain control, push-to-talk, and a system tray.
 - **Channel and server chat** - searchable server history and separate channel conversations.
 - **Private P2P rooms** - join or create end-to-end-encrypted P2P rooms with invite codes.
-- **Screen sharing** - share a screen, display or application window with users in the same channel, with optional application/game audio and no time limit.
+- **Screen sharing** - share a screen, display, or application window with channel peers over binary QUIC streams with a `LIVE` indicator, fullscreen preview, and Windows per-application/game audio isolation (excluding SquadTalk so users never hear themselves).
 - **Native moderation** - role and group permissions, kick, ban, timeout, mute, deafen, moving users, and owner-controlled server settings.
 - **Portable P2P and dedicated server modes** - use a small peer-to-peer room for quick calls or a persistent server for a community or team.
 - **English and Polish interface** - runtime language switching.
@@ -43,7 +43,7 @@ relay.squadtalk.eu:9988
 Server owners can:
 
 - set the server name and maximum user count,
-- enable or disable screen sharing and set maximum resolution, FPS and bandwidth,
+- enable or disable screen sharing and set maximum resolution, FPS, quality, and bandwidth,
 - create channels, subchannels, passwords, limits, and lobby rooms,
 - manage Owner, Administrator, Moderator, Member, and Guest access,
 - assign per-channel permissions,

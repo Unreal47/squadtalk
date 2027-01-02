@@ -4,6 +4,16 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.74] - 2027-01-02
+
+### Changes
+- Rebuilt screen-sharing video transport over dedicated binary QUIC streams with latest-frame-only replacement, off-main-thread JPEG encoding/decoding, and adaptive bandwidth/quality control (eliminating preview lag and control-stream blocking).
+- Added Windows WASAPI Process Loopback capture so screen sharing can capture a single application/game or system audio excluding SquadTalk itself (preventing microphone bleed and self-echo), encoded in Opus (`Application::Audio`).
+- Added a `LIVE` indicator badge next to sharing users in the channel tree, plus Watch / Stop watching controls and stream volume slider.
+- Fixed preview window closing and fullscreen toggling so dismissed previews stay closed and stream audio stops immediately.
+- Added server-side maximum JPEG quality (%) setting alongside resolution, FPS, and bandwidth limits.
+- Split frontend UI logic from `app.js` into focused modules (`state.js`, `audio.js`, `favorites.js`, `admin.js`, `ui-render.js`, `soundboard.js`, `p2p.js`, `updater.js`, `poke.js`, `screen-share.js`, `screen-worker.js`).
+
 ## [0.5.73] - 2027-01-02
 
 ### Changes

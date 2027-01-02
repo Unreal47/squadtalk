@@ -402,6 +402,29 @@ impl ChannelRecord {
     }
 }
 
+struct ScreenVideoMailbox {
+    frame: Mutex<Option<Arc<Vec<u8>>>>,
+    notify: Notify,
+}
+
+impl ScreenVideoMailbox {
+    fn new() -> Self {
+        Self {
+            frame: Mutex::new(None),
+            notify: Notify::new(),
+        }
+    }
+
+    fn replace(&self, packet: Arc<Vec<u8>>) {
+        *self.frame.lock().unwrap_or_else(|e| e.into_inner()) = Some(packet);
+        self.notify.notify_one();
+    }
+
+    fn take(&self) -> Option<Arc<Vec<u8>>> {
+        self.frame.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
 struct ClientHandle {
     user_id: u32,
     identity_id: String,
@@ -413,8 +436,10 @@ struct ClientHandle {
     is_admin: bool,
     role: ServerRole,
     admin_confirmed_until_ms: u64,
+    screen_sharing: Option<u64>,
     conn: quinn::Connection,
     ctrl_tx: mpsc::Sender<ServerControlMsg>,
+    screen_video_slot: Arc<ScreenVideoMailbox>,
     supports_delta: bool,
     view: sync::SentView,
 }
@@ -429,6 +454,7 @@ impl ClientHandle {
             muted: self.muted,
             deafened: self.deafened,
             is_admin: self.is_admin,
+            screen_sharing: self.screen_sharing.is_some(),
             role: self.role,
             groups: Vec::new(),
             effective_permissions: Vec::new(),
@@ -1238,6 +1264,29 @@ async fn handle_client(
         let _ = send.finish();
     });
 
+    let screen_video_slot = Arc::new(ScreenVideoMailbox::new());
+    let video_writer_conn = conn.clone();
+    let video_writer_slot = Arc::clone(&screen_video_slot);
+    let video_writer_task = tokio::spawn(async move {
+        loop {
+            video_writer_slot.notify.notified().await;
+            while let Some(packet) = video_writer_slot.take() {
+                let Ok(mut uni) = video_writer_conn.open_uni().await else {
+                    return;
+                };
+                let write_res = tokio::time::timeout(Duration::from_secs(3), async {
+                    uni.write_all(&packet).await?;
+                    uni.finish()?;
+                    Ok::<(), anyhow::Error>(())
+                })
+                .await;
+                if write_res.is_err() && video_writer_conn.close_reason().is_some() {
+                    return;
+                }
+            }
+        }
+    });
+
     let setup = (|| {
         let mut st = lock_state(&state);
         let uid = st.next_user_id;
@@ -1271,8 +1320,10 @@ async fn handle_client(
                 is_admin,
                 role,
                 admin_confirmed_until_ms: 0,
+                screen_sharing: None,
                 conn: conn.clone(),
                 ctrl_tx: ctrl_tx.clone(),
+                screen_video_slot: Arc::clone(&screen_video_slot),
                 supports_delta: hello.6,
                 view: sync::SentView::default(),
             },
@@ -1374,6 +1425,7 @@ async fn handle_client(
         Some((uid, clean_nick))
     })();
     let Some((user_id, assigned_nick)) = setup else {
+        video_writer_task.abort();
         drop(ctrl_tx);
         let _ = writer_task.await;
         tokio::time::sleep(Duration::from_millis(80)).await;
@@ -1387,72 +1439,197 @@ async fn handle_client(
     let dgram_task = tokio::spawn(async move {
         let mut out = [0u8; MAX_UDP_PACKET];
         let mut voice_rl = RateWindow::new(75, Duration::from_secs(1));
+        let mut screen_audio_rl = RateWindow::new(75, Duration::from_secs(1));
         let voice = Arc::clone(&lock_state(&dgram_state).voice);
         while let Ok(data) = dgram_conn.read_datagram().await {
-            VoiceCounters::add(&voice.in_packets, 1);
-            VoiceCounters::add(&voice.in_bytes, data.len() as u64);
-            let count = voice_rl.check();
-            if count > 300 {
-                lock_state(&dgram_state).log(dgram_tr.tf(
-                    "log.dos_voice_flood",
-                    &[
-                        ("id", &user_id.to_string()),
-                        ("remote", &remote.to_string()),
-                    ],
-                ));
-                dgram_conn.close(6u32.into(), b"voice flood");
-                break;
-            }
-            if count > 75 {
-                VoiceCounters::add(&voice.rate_limited, 1);
-                continue;
-            }
-
             let Ok((mut header, payload)) = protocol::decode(&data) else {
                 continue;
             };
-            if header.packet_type != PacketType::Voice {
+            match header.packet_type {
+                PacketType::Voice => {
+                    VoiceCounters::add(&voice.in_packets, 1);
+                    VoiceCounters::add(&voice.in_bytes, data.len() as u64);
+                    let count = voice_rl.check();
+                    if count > 300 {
+                        lock_state(&dgram_state).log(dgram_tr.tf(
+                            "log.dos_voice_flood",
+                            &[
+                                ("id", &user_id.to_string()),
+                                ("remote", &remote.to_string()),
+                            ],
+                        ));
+                        dgram_conn.close(6u32.into(), b"voice flood");
+                        break;
+                    }
+                    if count > 75 {
+                        VoiceCounters::add(&voice.rate_limited, 1);
+                        continue;
+                    }
+
+                    let (room_id, targets): (u16, Vec<quinn::Connection>) = {
+                        let st = lock_state(&dgram_state);
+                        let Some(me) = st.clients.get(&user_id) else {
+                            break;
+                        };
+                        if me.muted || me.deafened {
+                            continue;
+                        }
+                        let room = me.room_id;
+                        if !st.channel_permission(user_id, room, "speak") {
+                            continue;
+                        }
+                        let peers = st
+                            .clients
+                            .values()
+                            .filter(|c| c.user_id != user_id && c.room_id == room && !c.deafened)
+                            .map(|c| c.conn.clone())
+                            .collect();
+                        (room, peers)
+                    };
+
+                    if targets.is_empty() {
+                        continue;
+                    }
+                    header.sender_id = user_id;
+                    header.room_id = room_id;
+
+                    let Ok(len) = protocol::encode(&header, payload, &mut out) else {
+                        continue;
+                    };
+                    let pkt = Bytes::copy_from_slice(&out[..len]);
+                    for target in targets {
+                        if target.send_datagram(pkt.clone()).is_ok() {
+                            VoiceCounters::add(&voice.out_packets, 1);
+                            VoiceCounters::add(&voice.out_bytes, pkt.len() as u64);
+                        } else {
+                            VoiceCounters::add(&voice.send_errors, 1);
+                        }
+                    }
+                }
+                PacketType::ScreenAudio => {
+                    let count = screen_audio_rl.check();
+                    if count > 300 {
+                        continue;
+                    }
+                    if count > 75 {
+                        continue;
+                    }
+                    let (room_id, targets): (u16, Vec<quinn::Connection>) = {
+                        let st = lock_state(&dgram_state);
+                        if !st.screen_share.enabled {
+                            continue;
+                        }
+                        let Some(me) = st.clients.get(&user_id) else {
+                            break;
+                        };
+                        let room = me.room_id;
+                        let peers = st
+                            .clients
+                            .values()
+                            .filter(|c| c.user_id != user_id && c.room_id == room && !c.deafened)
+                            .map(|c| c.conn.clone())
+                            .collect();
+                        (room, peers)
+                    };
+                    if targets.is_empty() {
+                        continue;
+                    }
+                    header.sender_id = user_id;
+                    header.room_id = room_id;
+                    let Ok(len) = protocol::encode(&header, payload, &mut out) else {
+                        continue;
+                    };
+                    let pkt = Bytes::copy_from_slice(&out[..len]);
+                    for target in targets {
+                        let _ = target.send_datagram(pkt.clone());
+                    }
+                }
+            }
+        }
+    });
+
+    let uni_conn = conn.clone();
+    let uni_state = Arc::clone(&state);
+    let uni_task = tokio::spawn(async move {
+        let mut bw_window_start = Instant::now();
+        let mut bw_bytes: u64 = 0;
+        let mut fps_window_start = Instant::now();
+        let mut fps_count: u32 = 0;
+        while let Ok(mut uni) = uni_conn.accept_uni().await {
+            let mut hdr_buf = [0u8; protocol::SCREEN_FRAME_HEADER_LEN];
+            if tokio::time::timeout(Duration::from_secs(5), uni.read_exact(&mut hdr_buf))
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            let Some(mut hdr) = protocol::ScreenFrameHeader::decode(&hdr_buf) else {
+                continue;
+            };
+            let payload_len = hdr.payload_len as usize;
+            let mut packet = vec![0u8; protocol::SCREEN_FRAME_HEADER_LEN + payload_len];
+            if tokio::time::timeout(
+                Duration::from_secs(5),
+                uni.read_exact(&mut packet[protocol::SCREEN_FRAME_HEADER_LEN..]),
+            )
+            .await
+            .is_err()
+            {
                 continue;
             }
 
-            let (room_id, targets): (u16, Vec<quinn::Connection>) = {
-                let st = lock_state(&dgram_state);
+            let now = Instant::now();
+            if now.duration_since(bw_window_start) >= Duration::from_secs(1) {
+                bw_window_start = now;
+                bw_bytes = 0;
+            }
+            if now.duration_since(fps_window_start) >= Duration::from_secs(1) {
+                fps_window_start = now;
+                fps_count = 0;
+            }
+
+            let recipients: Vec<Arc<ScreenVideoMailbox>> = {
+                let st = lock_state(&uni_state);
+                if !st.screen_share.enabled {
+                    continue;
+                }
+                if (hdr.width as u32) > st.screen_share.max_width
+                    || (hdr.height as u32) > st.screen_share.max_height
+                {
+                    continue;
+                }
+                fps_count = fps_count.saturating_add(1);
+                if fps_count > st.screen_share.max_fps.saturating_add(2) {
+                    continue;
+                }
+                let budget_bytes = (st.screen_share.max_bandwidth_mbps as u64) * 125_000;
+                let burst_limit = budget_bytes.saturating_add((payload_len as u64) * 2);
+                if bw_bytes.saturating_add(payload_len as u64) > burst_limit {
+                    continue;
+                }
+                bw_bytes = bw_bytes.saturating_add(payload_len as u64);
+
                 let Some(me) = st.clients.get(&user_id) else {
                     break;
                 };
-                if me.muted || me.deafened {
-                    continue;
-                }
                 let room = me.room_id;
-                if !st.channel_permission(user_id, room, "speak") {
-                    continue;
-                }
-                let peers = st
-                    .clients
+                st.clients
                     .values()
-                    .filter(|c| c.user_id != user_id && c.room_id == room && !c.deafened)
-                    .map(|c| c.conn.clone())
-                    .collect();
-                (room, peers)
+                    .filter(|c| c.user_id != user_id && c.room_id == room)
+                    .map(|c| Arc::clone(&c.screen_video_slot))
+                    .collect()
             };
 
-            if targets.is_empty() {
+            if recipients.is_empty() {
                 continue;
             }
-            header.sender_id = user_id;
-            header.room_id = room_id;
-
-            let Ok(len) = protocol::encode(&header, payload, &mut out) else {
-                continue;
-            };
-            let pkt = Bytes::copy_from_slice(&out[..len]);
-            for target in targets {
-                if target.send_datagram(pkt.clone()).is_ok() {
-                    VoiceCounters::add(&voice.out_packets, 1);
-                    VoiceCounters::add(&voice.out_bytes, pkt.len() as u64);
-                } else {
-                    VoiceCounters::add(&voice.send_errors, 1);
-                }
+            hdr.sender_id = user_id;
+            let mut stamped_hdr = [0u8; protocol::SCREEN_FRAME_HEADER_LEN];
+            hdr.encode(&mut stamped_hdr);
+            packet[..protocol::SCREEN_FRAME_HEADER_LEN].copy_from_slice(&stamped_hdr);
+            let shared = Arc::new(packet);
+            for slot in recipients {
+                slot.replace(Arc::clone(&shared));
             }
         }
     });
@@ -2114,8 +2291,13 @@ async fn handle_client(
 
                 let ch_name = ch.meta.name.clone();
                 let history: Vec<ChatMessage> = ch.history.iter().cloned().collect();
+                let mut old_share: Option<(u64, u16)> = None;
                 let moved = if let Some(client) = st.clients.get_mut(&user_id) {
                     if client.room_id != room_id {
+                        let prev_room = client.room_id;
+                        if let Some(share_id) = client.screen_sharing.take() {
+                            old_share = Some((share_id, prev_room));
+                        }
                         client.room_id = room_id;
                         true
                     } else {
@@ -2124,6 +2306,18 @@ async fn handle_client(
                 } else {
                     false
                 };
+
+                if let Some((share_id, prev_room)) = old_share {
+                    for peer in st.clients.values_mut() {
+                        if peer.user_id != user_id && peer.room_id == prev_room {
+                            peer.send_or_drop(ServerControlMsg::ScreenShareStopped {
+                                share_id,
+                                sender_id: user_id,
+                                room_id: prev_room,
+                            });
+                        }
+                    }
+                }
 
                 if moved {
                     st.log(format!(
@@ -2676,8 +2870,13 @@ async fn handle_client(
                 let ch_name = ch.meta.name.clone();
                 let history: Vec<ChatMessage> = ch.history.iter().cloned().collect();
 
+                let mut old_share: Option<(u64, u16)> = None;
                 let moved_info = if let Some(target) = st.clients.get_mut(&target_user_id) {
                     if target.room_id != room_id {
+                        let prev_room = target.room_id;
+                        if let Some(share_id) = target.screen_sharing.take() {
+                            old_share = Some((share_id, prev_room));
+                        }
                         target.room_id = room_id;
                         target.send_or_drop(ServerControlMsg::JoinedRoom { room_id, history });
                         Some(target.nick.clone())
@@ -2690,6 +2889,18 @@ async fn handle_client(
                     });
                     None
                 };
+
+                if let Some((share_id, prev_room)) = old_share {
+                    for peer in st.clients.values_mut() {
+                        if peer.user_id != target_user_id && peer.room_id == prev_room {
+                            peer.send_or_drop(ServerControlMsg::ScreenShareStopped {
+                                share_id,
+                                sender_id: target_user_id,
+                                room_id: prev_room,
+                            });
+                        }
+                    }
+                }
 
                 if let Some(target_nick) = moved_info {
                     st.log(tr.tf(
@@ -2722,7 +2933,10 @@ async fn handle_client(
             ClientControlMsg::EditChat { .. }
             | ClientControlMsg::DeleteChat { .. }
             | ClientControlMsg::ReactChat { .. } => {}
-            ClientControlMsg::StartScreenShare { share_id } => {
+            ClientControlMsg::StartScreenShare {
+                share_id,
+                has_app_audio,
+            } => {
                 let mut st = lock_state(&state);
                 if !st.screen_share.enabled {
                     let _ = ctrl_tx.try_send(ServerControlMsg::Error {
@@ -2730,18 +2944,22 @@ async fn handle_client(
                     });
                     continue;
                 }
-                let (room_id, sender_nick) = match st.clients.get(&user_id) {
-                    Some(client) => (client.room_id, client.nick.clone()),
+                let (room_id, sender_nick) = match st.clients.get_mut(&user_id) {
+                    Some(client) => {
+                        client.screen_sharing = Some(share_id);
+                        (client.room_id, client.nick.clone())
+                    }
                     None => continue,
                 };
+                st.broadcast_state();
                 for client in st.clients.values_mut() {
-                    if client.room_id == room_id {
+                    if client.user_id != user_id && client.room_id == room_id {
                         client.send_or_drop(ServerControlMsg::ScreenShareStarted {
                             share_id,
                             sender_id: user_id,
                             sender_nick: sender_nick.clone(),
                             room_id,
-                            has_app_audio: false,
+                            has_app_audio,
                         });
                     }
                 }
@@ -2769,7 +2987,7 @@ async fn handle_client(
                 let width = width.min(st.screen_share.max_width);
                 let height = height.min(st.screen_share.max_height);
                 for client in st.clients.values_mut() {
-                    if client.room_id == room_id {
+                    if client.user_id != user_id && client.room_id == room_id {
                         client.send_or_drop(ServerControlMsg::ScreenFrame {
                             share_id,
                             sender_id: user_id,
@@ -2802,7 +3020,7 @@ async fn handle_client(
                     None => continue,
                 };
                 for client in st.clients.values_mut() {
-                    if client.room_id == room_id {
+                    if client.user_id != user_id && client.room_id == room_id && !client.deafened {
                         client.send_or_drop(ServerControlMsg::ScreenAudioFrame {
                             share_id,
                             sender_id: user_id,
@@ -2816,12 +3034,17 @@ async fn handle_client(
             }
             ClientControlMsg::StopScreenShare { share_id } => {
                 let mut st = lock_state(&state);
-                let room_id = match st.clients.get(&user_id) {
-                    Some(client) => client.room_id,
-                    None => continue,
+                let Some((room_id, active_share)) = st.clients.get_mut(&user_id).map(|client| {
+                    let prev = client.screen_sharing.take();
+                    (client.room_id, prev)
+                }) else {
+                    continue;
                 };
+                if active_share.is_some() {
+                    st.broadcast_state();
+                }
                 for client in st.clients.values_mut() {
-                    if client.room_id == room_id {
+                    if client.user_id != user_id && client.room_id == room_id {
                         client.send_or_drop(ServerControlMsg::ScreenShareStopped {
                             share_id,
                             sender_id: user_id,
@@ -2965,9 +3188,23 @@ async fn handle_client(
     }
 
     dgram_task.abort();
+    uni_task.abort();
+    video_writer_task.abort();
     {
         let mut st = lock_state(&state);
-        st.clients.remove(&user_id);
+        if let Some(removed) = st.clients.remove(&user_id) {
+            if let Some(share_id) = removed.screen_sharing {
+                for peer in st.clients.values_mut() {
+                    if peer.room_id == removed.room_id {
+                        peer.send_or_drop(ServerControlMsg::ScreenShareStopped {
+                            share_id,
+                            sender_id: user_id,
+                            room_id: removed.room_id,
+                        });
+                    }
+                }
+            }
+        }
         st.broadcast_state();
         st.broadcast_notice(tr.tf("notice.left", &[("nick", &assigned_nick)]));
         st.log(format!("[-] #{user_id} {assigned_nick}"));

@@ -1,8 +1,11 @@
 pub mod p2p;
+pub mod screen_audio;
+pub use screen_audio::{list_screen_audio_sources, ScreenAudioCaptureMode, ScreenAudioSource};
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
@@ -16,10 +19,10 @@ pub use net::stats::{LinkStats, ProcessMonitor, ProcessUsage};
 use nnnoiseless::DenoiseState;
 use protocol::{
     ChannelInfo, ChatMessage, ChatScope, ClientControlMsg, PacketHeader, PacketType,
-    ServerControlMsg, ServerGroup, ServerStats, UserInfo, FRAME_SAMPLES, MAX_UDP_PACKET,
-    SAMPLE_RATE,
+    ScreenFrameHeader, ServerControlMsg, ServerGroup, ServerStats, UserInfo, FRAME_SAMPLES,
+    MAX_SCREEN_FRAME_BYTES, MAX_UDP_PACKET, SAMPLE_RATE, SCREEN_FRAME_HEADER_LEN,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 
 const PEER_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const DEFAULT_BITRATE_BPS: i32 = 64_000;
@@ -402,7 +405,18 @@ pub enum ClientCommand {
     UpdateAudioSettings(AudioSettings),
     StartScreenShare {
         share_id: u64,
+        audio_mode: ScreenAudioCaptureMode,
     },
+    SendScreenVideo {
+        share_id: u64,
+        sequence: u32,
+        width: u16,
+        height: u16,
+        codec: u8,
+        payload: Vec<u8>,
+    },
+    WatchScreenShare(Option<u32>),
+    SetScreenAudioGain(f32),
     SendScreenFrame {
         share_id: u64,
         sequence: u32,
@@ -547,6 +561,15 @@ pub enum ClientEvent {
         height: u32,
         data_base64: String,
         has_app_audio: bool,
+    },
+    ScreenVideoFrame {
+        share_id: u64,
+        sender_id: u32,
+        sequence: u32,
+        width: u16,
+        height: u16,
+        codec: u8,
+        payload: Vec<u8>,
     },
     ScreenAudioFrame {
         share_id: u64,
@@ -1224,10 +1247,85 @@ pub async fn run_voice_session(
         }
     });
 
+    // Dedicated latest-frame-only QUIC uni-stream channel for low-latency screen video.
+    let latest_video_out: Arc<(Mutex<Option<Vec<u8>>>, Notify)> =
+        Arc::new((Mutex::new(None), Notify::new()));
+    let video_tx_conn = conn.clone();
+    let video_tx_slot = Arc::clone(&latest_video_out);
+    let video_tx_task = tokio::spawn(async move {
+        loop {
+            video_tx_slot.1.notified().await;
+            loop {
+                let next = video_tx_slot
+                    .0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                let Some(packet) = next else {
+                    break;
+                };
+                let Ok(mut uni) = video_tx_conn.open_uni().await else {
+                    return;
+                };
+                let res = tokio::time::timeout(Duration::from_secs(3), async {
+                    uni.write_all(&packet).await?;
+                    uni.finish()?;
+                    Ok::<(), anyhow::Error>(())
+                })
+                .await;
+                if res.is_err() && video_tx_conn.close_reason().is_some() {
+                    return;
+                }
+            }
+        }
+    });
+
+    let uni_rx_conn = conn.clone();
+    let uni_ev_tx = event_tx.clone();
+    let uni_rx_task = tokio::spawn(async move {
+        while let Ok(mut uni) = uni_rx_conn.accept_uni().await {
+            let mut hdr_buf = [0u8; SCREEN_FRAME_HEADER_LEN];
+            if tokio::time::timeout(Duration::from_secs(5), uni.read_exact(&mut hdr_buf))
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            let Some(hdr) = ScreenFrameHeader::decode(&hdr_buf) else {
+                continue;
+            };
+            let mut payload = vec![0u8; hdr.payload_len as usize];
+            if tokio::time::timeout(Duration::from_secs(5), uni.read_exact(&mut payload))
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            let _ = uni_ev_tx.send(ClientEvent::ScreenVideoFrame {
+                share_id: hdr.share_id,
+                sender_id: hdr.sender_id,
+                sequence: hdr.sequence,
+                width: hdr.width,
+                height: hdr.height,
+                codec: hdr.codec,
+                payload,
+            });
+        }
+    });
+
     in_stream.play()?;
     out_stream.play()?;
 
     let mut encoder = OpusEncoder::new(DEFAULT_BITRATE_BPS)?;
+    let mut screen_audio_encoder = OpusEncoder::new_audio(96_000)?;
+    let mut screen_audio_capturer: Option<screen_audio::ScreenAudioCapturer> = None;
+    let mut screen_audio_pcm = [0.0f32; FRAME_SAMPLES];
+    let mut screen_audio_seq: u32 = 0;
+    let mut screen_audio_ts: u32 = 0;
+    let mut screen_audio_silent_streak: u8 = 0;
+    let mut watching_screen_sender: Option<u32> = None;
+    let mut screen_audio_gain: f32 = 1.0;
+    let mut screen_audio_peer: Option<(u32, PeerAudioState)> = None;
     let mut ns = NoiseSuppressor::new();
     let mut mixer = FrameMixer::new();
     let mut speech_guard = SpeechGuard::new(SpeechGuardConfig::default());
@@ -1435,8 +1533,71 @@ pub async fn run_voice_session(
                             hold_frames: 12,
                         });
                     }
-                    ClientCommand::StartScreenShare { share_id } => {
-                        let _ = out_ctrl_tx.send(ClientControlMsg::StartScreenShare { share_id });
+                    ClientCommand::StartScreenShare {
+                        share_id,
+                        audio_mode,
+                    } => {
+                        screen_audio_capturer = None;
+                        let mut has_app_audio = false;
+                        if audio_mode.captures_audio() {
+                            match screen_audio::ScreenAudioCapturer::start(audio_mode) {
+                                Ok(cap) => {
+                                    has_app_audio = cap.is_some();
+                                    screen_audio_capturer = cap;
+                                    screen_audio_silent_streak = 0;
+                                }
+                                Err(err) => {
+                                    let _ = event_tx.send(ClientEvent::Error(format!(
+                                        "Screen audio capture unavailable: {err}"
+                                    )));
+                                }
+                            }
+                        }
+                        let _ = out_ctrl_tx.send(ClientControlMsg::StartScreenShare {
+                            share_id,
+                            has_app_audio,
+                        });
+                    }
+                    ClientCommand::SendScreenVideo {
+                        share_id,
+                        sequence,
+                        width,
+                        height,
+                        codec,
+                        payload,
+                    } => {
+                        if !payload.is_empty() && payload.len() <= MAX_SCREEN_FRAME_BYTES {
+                            let hdr = ScreenFrameHeader {
+                                share_id,
+                                sender_id: my_user_id,
+                                sequence,
+                                width,
+                                height,
+                                codec,
+                                payload_len: payload.len() as u32,
+                            };
+                            let mut packet =
+                                Vec::with_capacity(SCREEN_FRAME_HEADER_LEN + payload.len());
+                            let mut hdr_bytes = [0u8; SCREEN_FRAME_HEADER_LEN];
+                            hdr.encode(&mut hdr_bytes);
+                            packet.extend_from_slice(&hdr_bytes);
+                            packet.extend_from_slice(&payload);
+                            *latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()) =
+                                Some(packet);
+                            latest_video_out.1.notify_one();
+                        }
+                    }
+                    ClientCommand::WatchScreenShare(sender_id) => {
+                        if watching_screen_sender != sender_id {
+                            watching_screen_sender = sender_id;
+                            screen_audio_peer = None;
+                        }
+                    }
+                    ClientCommand::SetScreenAudioGain(gain) => {
+                        screen_audio_gain = gain.clamp(0.0, 2.0);
+                        if let Some((_, peer)) = screen_audio_peer.as_mut() {
+                            peer.gain = screen_audio_gain;
+                        }
                     }
                     ClientCommand::SendScreenFrame { share_id, sequence, mime, width, height, data_base64, has_app_audio } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::SendScreenFrame {
@@ -1449,6 +1610,8 @@ pub async fn run_voice_session(
                         });
                     }
                     ClientCommand::StopScreenShare { share_id } => {
+                        screen_audio_capturer = None;
+                        *latest_video_out.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         let _ = out_ctrl_tx.send(ClientControlMsg::StopScreenShare { share_id });
                     }
                     ClientCommand::SwitchRoom { room_id, password, invite_code } => {
@@ -1640,6 +1803,8 @@ pub async fn run_voice_session(
                     }
                     ServerControlMsg::JoinedRoom { room_id, history } => {
                         current_room = room_id;
+                        watching_screen_sender = None;
+                        screen_audio_peer = None;
                         // Nie czyścimy peers na sztywno — FrameMixer płynnie wygasi poprzednie gainy,
                         // a pakiety z innego pokoju są i tak filtrowane po header.room_id.
                         let _ = event_tx.send(ClientEvent::JoinedRoom { room_id, history });
@@ -1677,32 +1842,61 @@ pub async fn run_voice_session(
                 let Ok((header, payload)) = protocol::decode(&bytes) else {
                     continue;
                 };
-                if header.packet_type != PacketType::Voice
-                    || header.sender_id == my_user_id
-                    || header.room_id != current_room
-                {
+                if header.sender_id == my_user_id || header.room_id != current_room {
                     continue;
                 }
-                voice_loss.record(header.sender_id, header.seq);
-                match peers.entry(header.sender_id) {
-                    Entry::Occupied(mut e) => {
-                        let peer = e.get_mut();
-                        peer.last_packet = Instant::now();
-                        peer.jitter.push(header.seq, payload.to_vec());
+                match header.packet_type {
+                    PacketType::Voice => {
+                        voice_loss.record(header.sender_id, header.seq);
+                        match peers.entry(header.sender_id) {
+                            Entry::Occupied(mut e) => {
+                                let peer = e.get_mut();
+                                peer.last_packet = Instant::now();
+                                peer.jitter.push(header.seq, payload.to_vec());
+                            }
+                            Entry::Vacant(e) => {
+                                if let Ok(decoder) = OpusDecoder::new() {
+                                    let mut jitter = JitterBuffer::new(3, 12);
+                                    jitter.push(header.seq, payload.to_vec());
+                                    let gain = saved_gains.get(&header.sender_id).copied().unwrap_or(1.0);
+                                    e.insert(PeerAudioState {
+                                        jitter,
+                                        decoder,
+                                        gain,
+                                        last_packet: Instant::now(),
+                                        last_level: 0.0,
+                                        last_speaking: false,
+                                    });
+                                }
+                            }
+                        }
                     }
-                    Entry::Vacant(e) => {
-                        if let Ok(decoder) = OpusDecoder::new() {
-                            let mut jitter = JitterBuffer::new(3, 12);
-                            jitter.push(header.seq, payload.to_vec());
-                            let gain = saved_gains.get(&header.sender_id).copied().unwrap_or(1.0);
-                            e.insert(PeerAudioState {
-                                jitter,
-                                decoder,
-                                gain,
-                                last_packet: Instant::now(),
-                                last_level: 0.0,
-                                last_speaking: false,
-                            });
+                    PacketType::ScreenAudio => {
+                        if watching_screen_sender != Some(header.sender_id) {
+                            continue;
+                        }
+                        let need_new = screen_audio_peer
+                            .as_ref()
+                            .is_none_or(|(id, _)| *id != header.sender_id);
+                        if need_new {
+                            if let Ok(decoder) = OpusDecoder::new() {
+                                let mut jitter = JitterBuffer::new(3, 12);
+                                jitter.push(header.seq, payload.to_vec());
+                                screen_audio_peer = Some((
+                                    header.sender_id,
+                                    PeerAudioState {
+                                        jitter,
+                                        decoder,
+                                        gain: screen_audio_gain,
+                                        last_packet: Instant::now(),
+                                        last_level: 0.0,
+                                        last_speaking: false,
+                                    },
+                                ));
+                            }
+                        } else if let Some((_, peer)) = screen_audio_peer.as_mut() {
+                            peer.last_packet = Instant::now();
+                            peer.jitter.push(header.seq, payload.to_vec());
                         }
                     }
                 }
@@ -1830,8 +2024,52 @@ pub async fn run_voice_session(
                     }
                 }
 
+                if let Some(cap) = screen_audio_capturer.as_mut() {
+                    while cap.rx.slots() >= FRAME_SAMPLES {
+                        let mut peak = 0.0f32;
+                        for s in &mut screen_audio_pcm {
+                            let v = cap.rx.pop().unwrap_or(0.0).clamp(-1.0, 1.0);
+                            *s = v;
+                            let a = v.abs();
+                            if a > peak {
+                                peak = a;
+                            }
+                        }
+                        if peak > 1e-5 {
+                            screen_audio_silent_streak = 0;
+                        } else {
+                            screen_audio_silent_streak =
+                                screen_audio_silent_streak.saturating_add(1);
+                        }
+                        if screen_audio_silent_streak <= 5 {
+                            if let Ok(len) = screen_audio_encoder.encode(&screen_audio_pcm, &mut opus_buf) {
+                                screen_audio_seq = screen_audio_seq.wrapping_add(1);
+                                screen_audio_ts =
+                                    screen_audio_ts.wrapping_add(FRAME_SAMPLES as u32);
+                                let hdr = PacketHeader::screen_audio(
+                                    current_room,
+                                    my_user_id,
+                                    screen_audio_seq,
+                                    screen_audio_ts,
+                                );
+                                if let Ok(total) =
+                                    protocol::encode(&hdr, &opus_buf[..len], &mut wire_buf)
+                                {
+                                    let _ = conn.send_datagram(Bytes::copy_from_slice(&wire_buf[..total]));
+                                }
+                            }
+                        }
+                    }
+                }
+
                 let now = Instant::now();
                 peers.retain(|_, p| now.duration_since(p.last_packet) < PEER_TIMEOUT);
+                if screen_audio_peer
+                    .as_ref()
+                    .is_some_and(|(_, p)| now.duration_since(p.last_packet) > Duration::from_millis(500))
+                {
+                    screen_audio_peer = None;
+                }
 
                 let mut decoded_frames: Vec<(u64, [f32; FRAME_SAMPLES], f32)> = Vec::new();
                 for (&sender_id, peer) in peers.iter_mut() {
@@ -1859,6 +2097,34 @@ pub async fn run_voice_session(
                     } else {
                         peer.last_level *= 0.8;
                         peer.last_speaking = peer.last_level > PEER_SPEAKING_THRESHOLD;
+                    }
+                }
+
+                if let Some((sa_sender_id, sa_peer)) = screen_audio_peer.as_mut() {
+                    if deafened || watching_screen_sender != Some(*sa_sender_id) {
+                        let _ = sa_peer.jitter.pop();
+                    } else {
+                        let mut frame = [0.0f32; FRAME_SAMPLES];
+                        let res = match sa_peer.jitter.pop() {
+                            JitterPop::Packet(pkt) => {
+                                Some(sa_peer.decoder.decode(&pkt, &mut frame, false))
+                            }
+                            JitterPop::MissingWithNext(pkt) => {
+                                Some(sa_peer.decoder.decode(&pkt, &mut frame, true))
+                            }
+                            JitterPop::Missing => Some(sa_peer.decoder.decode_plc(&mut frame)),
+                            JitterPop::Buffering => None,
+                        };
+                        if let Some(Ok(n)) = res {
+                            if n < FRAME_SAMPLES {
+                                frame[n..].fill(0.0);
+                            }
+                            decoded_frames.push((
+                                (*sa_sender_id as u64) | (1u64 << 32),
+                                frame,
+                                sa_peer.gain,
+                            ));
+                        }
                     }
                 }
 
@@ -1915,6 +2181,9 @@ pub async fn run_voice_session(
     }
 
     drop(out_ctrl_tx);
+    drop(screen_audio_capturer);
+    video_tx_task.abort();
+    uni_rx_task.abort();
     reader_task.abort();
     writer_task.abort();
     conn.close(0u32.into(), b"bye");

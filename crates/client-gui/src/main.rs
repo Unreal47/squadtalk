@@ -22,8 +22,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use client_core::{
-    list_audio_devices, run_voice_session, AudioSettings, ClientCommand, ClientConfig, ClientEvent,
-    LinkStats, ProcessMonitor, SfxKind,
+    list_audio_devices, list_screen_audio_sources as core_list_screen_audio_sources,
+    run_voice_session, AudioSettings, ClientCommand, ClientConfig, ClientEvent, LinkStats,
+    ProcessMonitor, ScreenAudioCaptureMode, ScreenAudioSource, SfxKind,
 };
 use protocol::{
     ChannelInfo, ChannelPermissions, ChatMessage, ChatScope, ServerGroup, ServerRole, ServerStats,
@@ -517,6 +518,16 @@ struct ChatSyncDto {
     channel_messages: Vec<ChatMessage>,
 }
 
+struct ScreenFrameSlot {
+    share_id: u64,
+    sender_id: u32,
+    sequence: u32,
+    width: u16,
+    height: u16,
+    codec: u8,
+    payload: Vec<u8>,
+}
+
 struct AppState {
     process_monitor: Mutex<ProcessMonitor>,
     p2p_session: Arc<Mutex<Option<client_core::p2p::P2pSessionHandle>>>,
@@ -529,6 +540,7 @@ struct AppState {
     snapshot: Arc<Mutex<GuiSnapshot>>,
     messages: Arc<Mutex<ChatSyncDto>>,
     tray_visual: Arc<Mutex<TrayVisual>>,
+    latest_screen_frame: Arc<Mutex<Option<ScreenFrameSlot>>>,
 }
 
 fn push_log(snap: &mut GuiSnapshot, seq_arc: &Arc<Mutex<u64>>, kind: &str, text: String) {
@@ -747,6 +759,7 @@ fn connect(
     let seq_ref = Arc::clone(&state.next_log_seq);
     let session_ref = Arc::clone(&state.session);
     let tray_ref = Arc::clone(&state.tray_visual);
+    let screen_frame_ref = Arc::clone(&state.latest_screen_frame);
     let app_for_ev = app.clone();
 
     tauri::async_runtime::spawn(async move {
@@ -861,6 +874,7 @@ fn connect(
                     }
                 }
                 ClientEvent::JoinedRoom { room_id, history } => {
+                    *screen_frame_ref.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     let ver = {
                         let mut m = msg_ref.lock().unwrap_or_else(|e| e.into_inner());
                         m.channel_messages = history;
@@ -1029,6 +1043,7 @@ fn connect(
                     );
                 }
                 ClientEvent::Disconnected { reason, lost } => {
+                    *screen_frame_ref.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     {
                         let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                         if s.session_id == session_id {
@@ -1086,6 +1101,37 @@ fn connect(
                             "height": height,
                             "dataBase64": data_base64,
                             "hasAppAudio": has_app_audio,
+                        }),
+                    );
+                }
+                ClientEvent::ScreenVideoFrame {
+                    share_id,
+                    sender_id,
+                    sequence,
+                    width,
+                    height,
+                    codec,
+                    payload,
+                } => {
+                    *screen_frame_ref.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(ScreenFrameSlot {
+                            share_id,
+                            sender_id,
+                            sequence,
+                            width,
+                            height,
+                            codec,
+                            payload,
+                        });
+                    let _ = app_for_ev.emit(
+                        "squad:screen-frame-ready",
+                        serde_json::json!({
+                            "shareId": share_id,
+                            "senderId": sender_id,
+                            "sequence": sequence,
+                            "width": width,
+                            "height": height,
+                            "codec": codec,
                         }),
                     );
                 }
@@ -1634,8 +1680,101 @@ fn update_server_settings(
 }
 
 #[tauri::command]
-fn start_screen_share(share_id: u64, state: State<'_, AppState>) -> Result<(), String> {
-    send_cmd(&state, ClientCommand::StartScreenShare { share_id })
+fn list_screen_audio_sources() -> Vec<ScreenAudioSource> {
+    core_list_screen_audio_sources()
+}
+
+#[tauri::command]
+fn start_screen_share(
+    share_id: u64,
+    audio_mode: Option<String>,
+    target_pid: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let mode =
+        ScreenAudioCaptureMode::from_parts(audio_mode.as_deref().unwrap_or("none"), target_pid);
+    send_cmd(
+        &state,
+        ClientCommand::StartScreenShare {
+            share_id,
+            audio_mode: mode,
+        },
+    )
+}
+
+#[tauri::command]
+fn send_screen_frame_bin(
+    request: tauri::ipc::Request<'_>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(raw) => raw.as_slice(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err("Expected binary screen frame payload".into());
+        }
+    };
+    if bytes.len() <= 17 {
+        return Err("Screen frame payload too short".into());
+    }
+    let share_id = u64::from_be_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+    ]);
+    let sequence = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+    let width = u16::from_be_bytes([bytes[12], bytes[13]]);
+    let height = u16::from_be_bytes([bytes[14], bytes[15]]);
+    let codec = bytes[16];
+    let payload = bytes[17..].to_vec();
+    if payload.len() > protocol::MAX_SCREEN_FRAME_BYTES {
+        return Err("Screen frame exceeds the server packet limit".into());
+    }
+    send_cmd(
+        &state,
+        ClientCommand::SendScreenVideo {
+            share_id,
+            sequence,
+            width,
+            height,
+            codec,
+            payload,
+        },
+    )
+}
+
+#[tauri::command]
+fn take_screen_frame(state: State<'_, AppState>) -> tauri::ipc::Response {
+    let slot = state
+        .latest_screen_frame
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let Some(frame) = slot else {
+        return tauri::ipc::Response::new(Vec::new());
+    };
+    let mut out = Vec::with_capacity(21 + frame.payload.len());
+    out.extend_from_slice(&frame.share_id.to_be_bytes());
+    out.extend_from_slice(&frame.sender_id.to_be_bytes());
+    out.extend_from_slice(&frame.sequence.to_be_bytes());
+    out.extend_from_slice(&frame.width.to_be_bytes());
+    out.extend_from_slice(&frame.height.to_be_bytes());
+    out.push(frame.codec);
+    out.extend_from_slice(&frame.payload);
+    tauri::ipc::Response::new(out)
+}
+
+#[tauri::command]
+fn watch_screen_share(sender_id: Option<u32>, state: State<'_, AppState>) -> Result<(), String> {
+    if sender_id.is_none() {
+        *state
+            .latest_screen_frame
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    send_cmd(&state, ClientCommand::WatchScreenShare(sender_id))
+}
+
+#[tauri::command]
+fn set_screen_audio_gain(gain: f32, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::SetScreenAudioGain(gain))
 }
 
 #[tauri::command]
@@ -2378,6 +2517,7 @@ fn main() {
             snapshot: Arc::new(Mutex::new(GuiSnapshot::default())),
             messages: Arc::new(Mutex::new(ChatSyncDto::default())),
             tray_visual: Arc::new(Mutex::new(TrayVisual::Offline)),
+            latest_screen_frame: Arc::new(Mutex::new(None)),
         })
         .setup(|app| {
             let show_i = MenuItem::with_id(
@@ -2539,7 +2679,12 @@ fn main() {
             update_channel_permissions,
             update_channel,
             update_server_settings,
+            list_screen_audio_sources,
             start_screen_share,
+            send_screen_frame_bin,
+            take_screen_frame,
+            watch_screen_share,
+            set_screen_audio_gain,
             send_screen_frame,
             send_screen_audio_frame,
             stop_screen_share,

@@ -3,7 +3,19 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../ui/app.js", import.meta.url), "utf8");
+const source = [
+    "state.js",
+    "audio.js",
+    "favorites.js",
+    "admin.js",
+    "ui-render.js",
+    "app.js",
+    "soundboard.js",
+    "p2p.js",
+    "updater.js",
+    "poke.js",
+    "screen-share.js",
+].map((file) => readFileSync(new URL(`../ui/${file}`, import.meta.url), "utf8")).join("\n");
 
 function element() {
     const classes = new Set();
@@ -271,4 +283,155 @@ test("channel context menu exposes edit for authorized users", () => {
     );
     const menu = context.buildContextMenuForRow("channel", channel.id);
     assert.equal(menu.items.some((item) => item.label === "admin.edit"), true);
+});
+
+test("screen share preview stays closed when dismissed and live badge appears in tree", async () => {
+    const listeners = {};
+    const invoked = [];
+    const elements = new Map();
+    const makeEl = (id) => {
+        const el = element();
+        el.id = id;
+        el.style = {};
+        el.dataset = {};
+        el.width = 0;
+        el.height = 0;
+        el.classList.toggle = (cls, force) => {
+            if (force === undefined) {
+                if (el.classList.contains(cls)) el.classList.remove(cls);
+                else el.classList.add(cls);
+            } else if (force) el.classList.add(cls);
+            else el.classList.remove(cls);
+        };
+        el.setAttribute = () => {};
+        el.querySelector = () => makeEl(`${id}-span`);
+        el.getContext = () => ({ drawImage() {}, clearRect() {} });
+        return el;
+    };
+    for (const id of [
+        "screen-share-btn", "screen-share-modal", "screen-share-form", "screen-share-limits-info",
+        "share-res-select", "share-fps-select", "share-audio-mode", "share-audio-app-row",
+        "share-audio-app", "share-audio-refresh", "screen-share-overlay", "screen-share-canvas",
+        "screen-share-title", "screen-share-meta", "screen-share-volume", "screen-share-volume-val",
+        "screen-share-close", "screen-share-fullscreen",
+    ]) {
+        const el = makeEl(id);
+        if (id === "screen-share-overlay") el.classList.add("hidden");
+        elements.set(id, el);
+    }
+
+    const frame = new ArrayBuffer(24);
+    const view = new DataView(frame);
+    view.setBigUint64(0, 42n, false);
+    view.setUint32(8, 2, false);
+    view.setUint16(16, 1280, false);
+    view.setUint16(18, 720, false);
+    view.setUint8(20, 1);
+
+    const state = {
+        connected: true,
+        userId: 1,
+        roomId: 1,
+        role: "user",
+        userGroups: [],
+        channels: [{ id: 1, name: "Lobby", minRole: "user", allowedGroups: [] }],
+        users: [
+            { userId: 1, nick: "Me", roomId: 1, screenSharing: false },
+            { userId: 2, nick: "Peer", roomId: 1, screenSharing: true },
+        ],
+        selected: { kind: "channel", id: 1 },
+        screenShare: { enabled: true, maxWidth: 1920, maxHeight: 1080, maxFps: 60, maxQuality: 90, maxBandwidthMbps: 25 },
+        isSharingScreen: false,
+        watchingScreenSenderId: null,
+        lastTreeSig: "",
+    };
+
+    const windowObj = {
+        __TAURI__: {
+            core: {
+                invoke: async (cmd, args) => {
+                    invoked.push([cmd, args]);
+                    return cmd === "take_screen_frame" ? frame : null;
+                },
+            },
+            event: {
+                listen: (name, fn) => { listeners[name] = fn; },
+            },
+        },
+        addEventListener() {},
+    };
+
+    const context = vm.createContext({
+        state,
+        window: windowObj,
+        globalThis: windowObj,
+        document: {
+            getElementById: (id) => elements.get(id) || makeEl(id),
+            addEventListener() {},
+            fullscreenElement: null,
+            createElement: () => makeEl("dyn"),
+        },
+        performance: { now: () => 1000 },
+        Blob: class { constructor(parts) { this.size = parts[0].byteLength; } },
+        createImageBitmap: async () => ({ close() {} }),
+        ArrayBuffer,
+        DataView,
+        Uint8Array,
+        BigInt,
+        Map,
+        Set,
+        renderDetails() {},
+        getUser: (uid) => state.users.find((u) => u.userId === uid),
+        t: (key) => key,
+    });
+
+    vm.runInContext(source.slice(source.indexOf("// === Screen sharing ===")), context);
+
+    // Frame opens preview for peer #2.
+    await listeners["squad:screen-frame-ready"]({ payload: { shareId: 42, senderId: 2 } });
+    assert.equal(elements.get("screen-share-overlay").classList.contains("hidden"), false);
+
+    // Clicking Close hides preview and stops watching audio.
+    elements.get("screen-share-close").handlers.click({ stopPropagation() {} });
+    assert.equal(elements.get("screen-share-overlay").classList.contains("hidden"), true);
+    assert.equal(invoked.some(([cmd, args]) => cmd === "watch_screen_share" && args?.senderId === null), true);
+
+    // Subsequent frames from dismissed peer #2 must NOT reopen the preview.
+    const callsBefore = invoked.length;
+    await listeners["squad:screen-frame-ready"]({ payload: { shareId: 42, senderId: 2 } });
+    assert.equal(elements.get("screen-share-overlay").classList.contains("hidden"), true);
+    assert.equal(invoked.length, callsBefore);
+
+    // Re-watching explicitly opens the preview again.
+    windowObj.squadScreenShare.watchPeer(2, "Peer");
+    assert.equal(elements.get("screen-share-overlay").classList.contains("hidden"), false);
+
+    // Tree renders LIVE badge on sharing peer #2.
+    const treeEl = makeEl("tree");
+    treeEl.querySelectorAll = () => [];
+    const treeCtx = vm.createContext({
+        state,
+        els: { tree: treeEl },
+        window: windowObj,
+        document: {
+            createElement: () => makeEl("tree-dyn"),
+        },
+        channelsInTreeOrder: (chs) => chs,
+        canViewChannelMembers: () => true,
+        hasHiddenChannelMembers: () => false,
+        applyAvatarElement() {},
+        createRoleBadge: () => null,
+        applySelectionClasses() {},
+        updateSpeakingIndicators() {},
+        renderDetails() {},
+        t: (key) => key,
+    });
+    vm.runInContext(
+        source.slice(source.indexOf("function treeSignature("), source.indexOf("function updateSpeakingIndicators(")),
+        treeCtx
+    );
+    treeCtx.renderTree(true);
+    const peerRow = treeEl.children.find((c) => c.dataset?.selId === "2");
+    const badges = peerRow.children[2];
+    assert.equal(badges.children.some((b) => b.className === "row-live"), true);
 });

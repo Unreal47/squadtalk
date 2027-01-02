@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "client-core"
-version = "0.5.73"
+version = "0.5.74"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -556,14 +556,17 @@ dependencies = [
  "nnnoiseless",
  "protocol",
  "rtrb",
+ "serde",
  "serde_json",
  "symphonia",
  "tokio",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
 name = "client-gui"
-version = "0.5.73"
+version = "0.5.74"
 dependencies = [
  "client-core",
  "cpal",
@@ -1153,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "dsp-audio"
-version = "0.5.73"
+version = "0.5.74"
 dependencies = [
  "opus",
  "protocol",
@@ -2371,7 +2374,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "loadtest"
-version = "0.5.73"
+version = "0.5.74"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2565,7 +2568,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "0.5.73"
+version = "0.5.74"
 dependencies = [
  "argon2",
  "bytes",
@@ -3208,7 +3211,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.5.73"
+version = "0.5.74"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -3861,7 +3864,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.5.73"
+version = "0.5.74"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

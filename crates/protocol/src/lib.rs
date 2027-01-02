@@ -11,11 +11,17 @@ pub const MAX_UDP_PACKET: usize = 1200;
 pub const HEADER_LEN: usize = 16;
 
 pub const MAX_CONTROL_FRAME: usize = 3 * 1024 * 1024;
-pub const MAX_SCREEN_FRAME_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_SCREEN_FRAME_BYTES: usize = 4 * 1024 * 1024;
+pub const SCREEN_FRAME_MAGIC: &[u8; 4] = b"SQSF";
+pub const SCREEN_FRAME_VERSION: u8 = 1;
+pub const SCREEN_FRAME_HEADER_LEN: usize = 30;
+pub const SCREEN_CODEC_JPEG: u8 = 1;
+pub const SCREEN_CODEC_WEBP: u8 = 2;
 pub const DEFAULT_SCREEN_MAX_WIDTH: u32 = 1920;
 pub const DEFAULT_SCREEN_MAX_HEIGHT: u32 = 1080;
-pub const DEFAULT_SCREEN_MAX_FPS: u32 = 30;
-pub const DEFAULT_SCREEN_MAX_BANDWIDTH_MBPS: u32 = 12;
+pub const DEFAULT_SCREEN_MAX_FPS: u32 = 60;
+pub const DEFAULT_SCREEN_MAX_QUALITY: u8 = 90;
+pub const DEFAULT_SCREEN_MAX_BANDWIDTH_MBPS: u32 = 25;
 pub const MAX_IMAGE_DATA_URL_LEN: usize = 2_450_000;
 pub const MAX_IMAGE_RAW_BYTES: usize = 1_800_000;
 pub const MAX_IMAGE_DIMENSION: usize = 2560;
@@ -42,6 +48,7 @@ pub enum ProtocolError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PacketType {
     Voice = 3,
+    ScreenAudio = 4,
 }
 
 impl TryFrom<u8> for PacketType {
@@ -50,6 +57,7 @@ impl TryFrom<u8> for PacketType {
     fn try_from(value: u8) -> Result<Self, Self::Error> {
         match value {
             3 => Ok(Self::Voice),
+            4 => Ok(Self::ScreenAudio),
             other => Err(ProtocolError::UnknownPacketType(other)),
         }
     }
@@ -75,6 +83,67 @@ impl PacketHeader {
             seq,
             timestamp,
         }
+    }
+
+    pub fn screen_audio(room_id: u16, sender_id: u32, seq: u32, timestamp: u32) -> Self {
+        Self {
+            version: PROTOCOL_VERSION,
+            packet_type: PacketType::ScreenAudio,
+            room_id,
+            sender_id,
+            seq,
+            timestamp,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenFrameHeader {
+    pub share_id: u64,
+    pub sender_id: u32,
+    pub sequence: u32,
+    pub width: u16,
+    pub height: u16,
+    pub codec: u8,
+    pub payload_len: u32,
+}
+
+impl ScreenFrameHeader {
+    pub fn encode(&self, out: &mut [u8; SCREEN_FRAME_HEADER_LEN]) {
+        out[0..4].copy_from_slice(SCREEN_FRAME_MAGIC);
+        out[4] = SCREEN_FRAME_VERSION;
+        out[5..13].copy_from_slice(&self.share_id.to_be_bytes());
+        out[13..17].copy_from_slice(&self.sender_id.to_be_bytes());
+        out[17..21].copy_from_slice(&self.sequence.to_be_bytes());
+        out[21..23].copy_from_slice(&self.width.to_be_bytes());
+        out[23..25].copy_from_slice(&self.height.to_be_bytes());
+        out[25] = self.codec;
+        out[26..30].copy_from_slice(&self.payload_len.to_be_bytes());
+    }
+
+    pub fn decode(buf: &[u8; SCREEN_FRAME_HEADER_LEN]) -> Option<Self> {
+        if &buf[0..4] != SCREEN_FRAME_MAGIC || buf[4] != SCREEN_FRAME_VERSION {
+            return None;
+        }
+        let codec = buf[25];
+        if codec != SCREEN_CODEC_JPEG && codec != SCREEN_CODEC_WEBP {
+            return None;
+        }
+        let payload_len = u32::from_be_bytes([buf[26], buf[27], buf[28], buf[29]]);
+        if payload_len == 0 || payload_len as usize > MAX_SCREEN_FRAME_BYTES {
+            return None;
+        }
+        Some(Self {
+            share_id: u64::from_be_bytes([
+                buf[5], buf[6], buf[7], buf[8], buf[9], buf[10], buf[11], buf[12],
+            ]),
+            sender_id: u32::from_be_bytes([buf[13], buf[14], buf[15], buf[16]]),
+            sequence: u32::from_be_bytes([buf[17], buf[18], buf[19], buf[20]]),
+            width: u16::from_be_bytes([buf[21], buf[22]]),
+            height: u16::from_be_bytes([buf[23], buf[24]]),
+            codec,
+            payload_len,
+        })
     }
 }
 
@@ -221,6 +290,10 @@ impl Default for ServerRole {
     }
 }
 
+fn default_screen_max_quality() -> u8 {
+    DEFAULT_SCREEN_MAX_QUALITY
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenShareSettings {
@@ -228,6 +301,8 @@ pub struct ScreenShareSettings {
     pub max_width: u32,
     pub max_height: u32,
     pub max_fps: u32,
+    #[serde(default = "default_screen_max_quality")]
+    pub max_quality: u8,
     pub max_bandwidth_mbps: u32,
 }
 
@@ -238,6 +313,7 @@ impl Default for ScreenShareSettings {
             max_width: DEFAULT_SCREEN_MAX_WIDTH,
             max_height: DEFAULT_SCREEN_MAX_HEIGHT,
             max_fps: DEFAULT_SCREEN_MAX_FPS,
+            max_quality: DEFAULT_SCREEN_MAX_QUALITY,
             max_bandwidth_mbps: DEFAULT_SCREEN_MAX_BANDWIDTH_MBPS,
         }
     }
@@ -247,8 +323,9 @@ impl ScreenShareSettings {
     pub fn sanitized(mut self) -> Self {
         self.max_width = self.max_width.clamp(640, 7680);
         self.max_height = self.max_height.clamp(360, 4320);
-        self.max_fps = self.max_fps.clamp(1, 60);
-        self.max_bandwidth_mbps = self.max_bandwidth_mbps.clamp(1, 100);
+        self.max_fps = self.max_fps.clamp(1, 120);
+        self.max_quality = self.max_quality.clamp(10, 100);
+        self.max_bandwidth_mbps = self.max_bandwidth_mbps.clamp(1, 500);
         self
     }
 }
@@ -263,6 +340,8 @@ pub struct UserInfo {
     pub muted: bool,
     pub deafened: bool,
     pub is_admin: bool,
+    #[serde(default)]
+    pub screen_sharing: bool,
     #[serde(default)]
     pub role: ServerRole,
     #[serde(default)]
@@ -402,6 +481,8 @@ pub enum ClientControlMsg {
     },
     StartScreenShare {
         share_id: u64,
+        #[serde(default)]
+        has_app_audio: bool,
     },
     SendScreenFrame {
         share_id: u64,
@@ -704,3 +785,37 @@ pub fn split_image_data_url(url: &str) -> Option<(&'static str, &str)> {
 }
 
 pub mod relay;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screen_frame_header_roundtrip() {
+        let hdr = ScreenFrameHeader {
+            share_id: 987_654_321,
+            sender_id: 42,
+            sequence: 1337,
+            width: 1920,
+            height: 1080,
+            codec: SCREEN_CODEC_JPEG,
+            payload_len: 123_456,
+        };
+        let mut buf = [0u8; SCREEN_FRAME_HEADER_LEN];
+        hdr.encode(&mut buf);
+        assert_eq!(ScreenFrameHeader::decode(&buf), Some(hdr));
+
+        buf[0] = b'X';
+        assert_eq!(ScreenFrameHeader::decode(&buf), None);
+    }
+
+    #[test]
+    fn packet_type_supports_screen_audio() {
+        let hdr = PacketHeader::screen_audio(2, 9, 77, 1234);
+        let mut buf = [0u8; MAX_UDP_PACKET];
+        let len = encode(&hdr, b"opus", &mut buf).unwrap();
+        let (decoded, payload) = decode(&buf[..len]).unwrap();
+        assert_eq!(decoded, hdr);
+        assert_eq!(payload, b"opus");
+    }
+}
