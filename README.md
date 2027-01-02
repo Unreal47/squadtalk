@@ -37,8 +37,6 @@ For testing, you can connect to the public test server:
 relay.squadtalk.eu:9988
 ```
 
-Current release: `v0.5.67`
-
 ## Server administration
 
 Server owners can:
