@@ -96,6 +96,13 @@
                     </svg>
                     <span data-i18n="perf.button">Wydajność</span>
                 </button>
+                <button id="screen-share-btn" class="toggle-btn" type="button" title="Udostępnij ekran lub okno">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="3" width="20" height="14" rx="2" />
+                        <path d="M8 21h8M12 17v4M12 7l-4 4h3v4h2v-4h3z" />
+                    </svg>
+                    <span>Udostępnij</span>
+                </button>
                 <button id="settings-btn" class="toggle-btn" type="button" data-i18n-title="topbar.settingsTitle" title="Ustawienia audio, wyglądu i języka">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="3" />
@@ -620,6 +627,26 @@
                                 <span data-i18n="admin.serverSlots">Liczba slotów</span>
                                 <input id="server-slots-input" type="number" min="1" max="500" required />
                             </label>
+                            <label class="modal-check">
+                                <input id="screen-share-enabled" type="checkbox" checked />
+                                <span>Udostępnianie ekranu</span>
+                            </label>
+                            <label class="modal-field">
+                                <span>Maks. szerokość (px)</span>
+                                <input id="screen-share-width" type="number" min="640" max="7680" value="1920" required />
+                            </label>
+                            <label class="modal-field">
+                                <span>Maks. wysokość (px)</span>
+                                <input id="screen-share-height" type="number" min="360" max="4320" value="1080" required />
+                            </label>
+                            <label class="modal-field">
+                                <span>Maks. FPS</span>
+                                <input id="screen-share-fps" type="number" min="1" max="60" value="30" required />
+                            </label>
+                            <label class="modal-field">
+                                <span>Maks. przepustowość na kanał (Mb/s)</span>
+                                <input id="screen-share-bandwidth" type="number" min="1" max="100" value="12" required />
+                            </label>
                             <button type="submit" class="btn btn-accent" data-i18n="channel.save">Zapisz</button>
                         </form>
                     </div>
@@ -820,6 +847,14 @@
 
     <div id="lightbox" class="lightbox hidden">
         <img id="lightbox-img" data-i18n-alt="chat.enlargedImage" alt="Powiększony obraz" />
+    </div>
+
+    <div id="screen-share-overlay" class="hidden" style="position:fixed;right:18px;bottom:18px;width:min(520px,40vw);z-index:10020;background:#0f172a;border:1px solid #334155;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.45);overflow:hidden;">
+        <div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #334155;">
+            <strong id="screen-share-title" style="flex:1;font-size:12px;">Udostępnianie ekranu</strong>
+            <button id="screen-share-close" type="button" class="btn btn-subtle" style="padding:4px 8px;">Zamknij</button>
+        </div>
+        <img id="screen-share-image" alt="Udostępniany ekran" style="display:block;width:100%;max-height:70vh;object-fit:contain;background:#020617;" />
     </div>
 
     <script src="i18n.js"></script>

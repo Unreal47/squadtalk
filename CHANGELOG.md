@@ -4,6 +4,14 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.70] - 2027-01-02
+
+### Changes
+- Added screen sharing for desktop, display and application window capture with no time limit.
+- Added server-controlled screen sharing limits: enabled state, maximum resolution, FPS and bandwidth.
+- Added application/game audio sharing without mixing in the user's microphone.
+- Added live screen-frame preview for users on the same voice channel.
+
 ## [0.5.69] - 2027-01-02
 
 ### Changes

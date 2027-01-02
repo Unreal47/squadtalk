@@ -500,6 +500,7 @@ struct GuiSnapshot {
     server_update_available: bool,
     server_update_installed: bool,
     server_update_message: String,
+    screen_share: protocol::ScreenShareSettings,
     admin_confirm_expires_at_ms: u64,
     admin_confirm_operation: String,
     admin_confirm_seq: u64,
@@ -768,6 +769,7 @@ fn connect(
                     groups,
                     server_history,
                     channel_history,
+                    screen_share,
                 } => {
                     let ver = {
                         let mut m = msg_ref.lock().unwrap_or_else(|e| e.into_inner());
@@ -787,6 +789,7 @@ fn connect(
                             s.server_name = server_name;
                             s.server_info = server_info;
                             s.max_clients = max_clients;
+                            s.screen_share = screen_share;
                             s.fingerprint = fingerprint;
                             s.user_id = user_id;
                             s.identity_id = identity_id;
@@ -837,6 +840,7 @@ fn connect(
                     groups,
                     server_name,
                     max_clients,
+                    screen_share,
                 } => {
                     let mut s = snap_ref.lock().unwrap_or_else(|e| e.into_inner());
                     if s.session_id == session_id {
@@ -850,6 +854,9 @@ fn connect(
                         }
                         if let Some(max_clients) = max_clients {
                             s.max_clients = max_clients;
+                        }
+                        if let Some(screen_share) = screen_share {
+                            s.screen_share = screen_share;
                         }
                     }
                 }
@@ -1037,6 +1044,64 @@ fn connect(
                         }
                     }
                     update_tray_visual(&app_for_ev, &tray_ref, TrayVisual::Offline);
+                }
+                ClientEvent::ScreenShareStarted {
+                    share_id,
+                    sender_id,
+                    sender_nick,
+                    room_id,
+                    has_app_audio,
+                } => {
+                    let _ = app_for_ev.emit(
+                        "squad:screen-share-started",
+                        serde_json::json!({
+                            "shareId": share_id,
+                            "senderId": sender_id,
+                            "senderNick": sender_nick,
+                            "roomId": room_id,
+                            "hasAppAudio": has_app_audio,
+                        }),
+                    );
+                }
+                ClientEvent::ScreenFrame {
+                    share_id,
+                    sender_id,
+                    room_id,
+                    sequence,
+                    mime,
+                    width,
+                    height,
+                    data_base64,
+                    has_app_audio,
+                } => {
+                    let _ = app_for_ev.emit(
+                        "squad:screen-frame",
+                        serde_json::json!({
+                            "shareId": share_id,
+                            "senderId": sender_id,
+                            "roomId": room_id,
+                            "sequence": sequence,
+                            "mime": mime,
+                            "width": width,
+                            "height": height,
+                            "dataBase64": data_base64,
+                            "hasAppAudio": has_app_audio,
+                        }),
+                    );
+                }
+                ClientEvent::ScreenShareStopped {
+                    share_id,
+                    sender_id,
+                    room_id,
+                } => {
+                    let _ = app_for_ev.emit(
+                        "squad:screen-share-stopped",
+                        serde_json::json!({
+                            "shareId": share_id,
+                            "senderId": sender_id,
+                            "roomId": room_id,
+                        }),
+                    );
                 }
             }
 
@@ -1535,12 +1600,55 @@ fn update_channel(
 fn update_server_settings(
     name: String,
     max_clients: u32,
+    screen_share: Option<protocol::ScreenShareSettings>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     send_cmd(
         &state,
-        ClientCommand::UpdateServerSettings { name, max_clients },
+        ClientCommand::UpdateServerSettings {
+            name,
+            max_clients,
+            screen_share,
+        },
     )
+}
+
+#[tauri::command]
+fn start_screen_share(share_id: u64, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::StartScreenShare { share_id })
+}
+
+#[tauri::command]
+fn send_screen_frame(
+    share_id: u64,
+    sequence: u32,
+    mime: String,
+    width: u32,
+    height: u32,
+    data_base64: String,
+    has_app_audio: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if data_base64.len() > protocol::MAX_CONTROL_FRAME {
+        return Err("Screen frame exceeds the server packet limit".into());
+    }
+    send_cmd(
+        &state,
+        ClientCommand::SendScreenFrame {
+            share_id,
+            sequence,
+            mime,
+            width,
+            height,
+            data_base64,
+            has_app_audio,
+        },
+    )
+}
+
+#[tauri::command]
+fn stop_screen_share(share_id: u64, state: State<'_, AppState>) -> Result<(), String> {
+    send_cmd(&state, ClientCommand::StopScreenShare { share_id })
 }
 
 #[tauri::command]
@@ -2392,6 +2500,9 @@ fn main() {
             update_channel_permissions,
             update_channel,
             update_server_settings,
+            start_screen_share,
+            send_screen_frame,
+            stop_screen_share,
             kick_user,
             ban_user,
             unban_identity,

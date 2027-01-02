@@ -270,6 +270,7 @@ const state = {
     serverUpdateAvailable: false,
     serverUpdateInstalled: false,
     serverUpdateMessage: "",
+    screenShare: { enabled: true, maxWidth: 1920, maxHeight: 1080, maxFps: 30, maxBandwidthMbps: 12 },
     profile: loadProfile(),
     friends: loadLocalList(FRIENDS_KEY),
     blocked: loadLocalList(BLOCKED_KEY),
@@ -390,6 +391,11 @@ const els = {
     serverSettingsForm: document.getElementById("server-settings-form"),
     serverNameInput: document.getElementById("server-name-input"),
     serverSlotsInput: document.getElementById("server-slots-input"),
+    screenShareEnabled: document.getElementById("screen-share-enabled"),
+    screenShareWidth: document.getElementById("screen-share-width"),
+    screenShareHeight: document.getElementById("screen-share-height"),
+    screenShareFps: document.getElementById("screen-share-fps"),
+    screenShareBandwidth: document.getElementById("screen-share-bandwidth"),
     rotateAdminTokenBtn: document.getElementById("rotate-admin-token-btn"),
     checkServerUpdateBtn: document.getElementById("check-server-update-btn"),
     serverUpdateStatus: document.getElementById("server-update-status"),
@@ -1110,8 +1116,16 @@ function openAdminPanel() {
         const canEdit = state.role === "owner" || state.role === "administrator";
         els.serverNameInput.value = state.serverName || "";
         els.serverSlotsInput.value = String(state.maxClients || 500);
+        els.screenShareEnabled.checked = state.screenShare?.enabled !== false;
+        els.screenShareWidth.value = String(state.screenShare?.maxWidth || 1920);
+        els.screenShareHeight.value = String(state.screenShare?.maxHeight || 1080);
+        els.screenShareFps.value = String(state.screenShare?.maxFps || 30);
+        els.screenShareBandwidth.value = String(state.screenShare?.maxBandwidthMbps || 12);
         els.serverNameInput.disabled = !canEdit;
         els.serverSlotsInput.disabled = !canEdit;
+        for (const el of [els.screenShareEnabled, els.screenShareWidth, els.screenShareHeight, els.screenShareFps, els.screenShareBandwidth]) {
+            if (el) el.disabled = !canEdit;
+        }
         els.serverSettingsForm.querySelector("button[type='submit']").disabled = !canEdit;
     }
     if (els.adminGroupList) {
@@ -2781,11 +2795,19 @@ els.serverSettingsForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const name = els.serverNameInput.value.trim();
     const maxClients = Math.max(1, Math.min(500, Number(els.serverSlotsInput.value) || 500));
+    const screenShare = {
+        enabled: !!els.screenShareEnabled?.checked,
+        maxWidth: Math.max(640, Math.min(7680, Number(els.screenShareWidth?.value) || 1920)),
+        maxHeight: Math.max(360, Math.min(4320, Number(els.screenShareHeight?.value) || 1080)),
+        maxFps: Math.max(1, Math.min(60, Number(els.screenShareFps?.value) || 30)),
+        maxBandwidthMbps: Math.max(1, Math.min(100, Number(els.screenShareBandwidth?.value) || 12)),
+    };
     if (!name) return;
     try {
-        await invoke?.("update_server_settings", { name, maxClients });
+        await invoke?.("update_server_settings", { name, maxClients, screenShare });
         state.serverName = name;
         state.maxClients = maxClients;
+        state.screenShare = screenShare;
         renderTopbar();
         renderDetails(true);
     } catch (error) {
@@ -3215,6 +3237,7 @@ async function pollState() {
             state.serverName = snap.serverName || "";
             state.serverInfo = snap.serverInfo || "";
             state.maxClients = Number(snap.maxClients || 0);
+            if (snap.screenShare) state.screenShare = snap.screenShare;
             state.fingerprint = snap.fingerprint;
             state.userId = snap.userId;
             state.identityId = snap.identityId || "";
@@ -4513,3 +4536,140 @@ function showPokeModal(payload) {
   document.body.append(backdrop);
   if (replyInput) replyInput.focus();
 }
+
+// === Screen sharing ===
+(function initScreenShare() {
+  const getInvoke = () => window.__TAURI__?.core?.invoke ?? window.__TAURI__?.invoke ?? window.__TAURI_INTERNALS__?.invoke ?? null;
+  const getListen = () => window.__TAURI__?.event?.listen;
+  const button = document.getElementById("screen-share-btn");
+  const overlay = document.getElementById("screen-share-overlay");
+  const image = document.getElementById("screen-share-image");
+  const title = document.getElementById("screen-share-title");
+  const closeButton = document.getElementById("screen-share-close");
+  let stream = null;
+  let video = null;
+  let canvas = null;
+  let timer = null;
+  let shareId = null;
+  let sequence = 0;
+
+  function stopSharing() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      stream = null;
+    }
+    if (shareId !== null) {
+      getInvoke()?.("stop_screen_share", { shareId }).catch(console.error);
+      shareId = null;
+    }
+    if (button) {
+      button.classList.remove("active");
+      button.setAttribute("aria-pressed", "false");
+    }
+  }
+
+  async function startSharing() {
+    const inv = getInvoke();
+    if (state.screenShare?.enabled === false) {
+      alert("Udostępnianie ekranu zostało wyłączone przez serwer.");
+      return;
+    }
+    if (!inv) {
+      alert("Udostępnianie ekranu jest dostępne tylko w aplikacji SquadTalk.");
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      alert("Ta wersja WebView nie obsługuje przechwytywania ekranu.");
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: state.screenShare?.maxFps || 30, max: state.screenShare?.maxFps || 30 } },
+        audio: true,
+      });
+      const videoTrack = stream.getVideoTracks()[0];
+      if (!videoTrack) throw new Error("Nie udało się przechwycić obrazu ekranu.");
+
+      shareId = (Date.now() & 0x7fffffff) * 1000 + Math.floor(Math.random() * 1000);
+      sequence = 0;
+      await inv("start_screen_share", { shareId });
+
+      video = document.createElement("video");
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      await video.play();
+      canvas = document.createElement("canvas");
+
+      const appAudioTrack = stream.getAudioTracks()[0];
+      const hasAppAudio = !!appAudioTrack;
+      const settings = videoTrack.getSettings();
+      const fps = Math.max(1, Math.min(state.screenShare?.maxFps || 30, Number(settings.frameRate) || 30));
+      timer = setInterval(async () => {
+        if (!video || video.readyState < 2 || shareId === null) return;
+        const sourceWidth = video.videoWidth || settings.width || 1920;
+        const sourceHeight = video.videoHeight || settings.height || 1080;
+        const maxWidth = state.screenShare?.maxWidth || 1920;
+        const maxHeight = state.screenShare?.maxHeight || 1080;
+        const scale = Math.min(1, maxWidth / sourceWidth, maxHeight / sourceHeight);
+        const width = Math.max(640, Math.round(sourceWidth * scale));
+        const height = Math.max(360, Math.round(sourceHeight * scale));
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d", { alpha: false });
+        ctx.drawImage(video, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+        const comma = dataUrl.indexOf(",");
+        if (comma < 0) return;
+        const payload = dataUrl.slice(comma + 1);
+        if (payload.length > 2_800_000) return;
+        await inv("send_screen_frame", {
+          shareId,
+          sequence: sequence++,
+          mime: "image/jpeg",
+          width,
+          height,
+          dataBase64: payload,
+          hasAppAudio,
+        }).catch(console.error);
+      }, Math.round(1000 / fps));
+
+      videoTrack.onended = stopSharing;
+      button?.classList.add("active");
+      button?.setAttribute("aria-pressed", "true");
+    } catch (err) {
+      stopSharing();
+      console.error("[screen-share] start failed:", err);
+      alert(`Nie udało się rozpocząć udostępniania: ${err?.message || err}`);
+    }
+  }
+
+  button?.addEventListener("click", () => {
+    if (stream) stopSharing();
+    else startSharing();
+  });
+  closeButton?.addEventListener("click", () => {
+    overlay?.classList.add("hidden");
+  });
+
+  const listen = getListen();
+  if (listen) {
+    listen("squad:screen-share-started", ({ payload }) => {
+      if (!payload) return;
+      if (title) title.textContent = `Udostępnia: ${payload.senderNick || "#" + payload.senderId}`;
+    });
+    listen("squad:screen-frame", ({ payload }) => {
+      if (!payload?.dataBase64 || !image || !overlay) return;
+      image.src = `data:${payload.mime || "image/jpeg"};base64,${payload.dataBase64}`;
+      overlay.classList.remove("hidden");
+    });
+    listen("squad:screen-share-stopped", () => {
+      overlay?.classList.add("hidden");
+      if (image) image.removeAttribute("src");
+    });
+  }
+})();

@@ -390,6 +390,7 @@ pub enum ClientCommand {
     UpdateServerSettings {
         name: String,
         max_clients: u32,
+        screen_share: Option<protocol::ScreenShareSettings>,
     },
     RotateAdminToken,
     CheckServerUpdate,
@@ -399,6 +400,21 @@ pub enum ClientCommand {
     SetMicTest(bool),
     Ping,
     UpdateAudioSettings(AudioSettings),
+    StartScreenShare {
+        share_id: u64,
+    },
+    SendScreenFrame {
+        share_id: u64,
+        sequence: u32,
+        mime: String,
+        width: u32,
+        height: u32,
+        data_base64: String,
+        has_app_audio: bool,
+    },
+    StopScreenShare {
+        share_id: u64,
+    },
     PlaySfx(SfxKind),
     SwitchRoom {
         room_id: u16,
@@ -508,6 +524,29 @@ pub enum ClientEvent {
         from_nick: String,
         message: String,
     },
+    ScreenShareStarted {
+        share_id: u64,
+        sender_id: u32,
+        sender_nick: String,
+        room_id: u16,
+        has_app_audio: bool,
+    },
+    ScreenFrame {
+        share_id: u64,
+        sender_id: u32,
+        room_id: u16,
+        sequence: u32,
+        mime: String,
+        width: u32,
+        height: u32,
+        data_base64: String,
+        has_app_audio: bool,
+    },
+    ScreenShareStopped {
+        share_id: u64,
+        sender_id: u32,
+        room_id: u16,
+    },
     AudioStateChanged {
         muted: bool,
         deafened: bool,
@@ -527,6 +566,7 @@ pub enum ClientEvent {
         groups: Vec<ServerGroup>,
         server_history: Vec<ChatMessage>,
         channel_history: Vec<ChatMessage>,
+        screen_share: protocol::ScreenShareSettings,
     },
     StateUpdated {
         channels: Vec<ChannelInfo>,
@@ -534,6 +574,7 @@ pub enum ClientEvent {
         groups: Vec<ServerGroup>,
         server_name: Option<String>,
         max_clients: Option<u32>,
+        screen_share: Option<protocol::ScreenShareSettings>,
     },
     JoinedRoom {
         room_id: u16,
@@ -1119,6 +1160,7 @@ pub async fn run_voice_session(
             groups,
             server_history,
             channel_history,
+            screen_share,
             supports_stats,
         } => {
             let state_cache = StateCache::new(channels.clone(), users.clone(), groups.clone());
@@ -1137,6 +1179,7 @@ pub async fn run_voice_session(
                 groups,
                 server_history,
                 channel_history,
+                screen_share,
             });
             (user_id, nick, room_id, supports_stats, state_cache)
         }
@@ -1378,6 +1421,17 @@ pub async fn run_voice_session(
                             hold_frames: 12,
                         });
                     }
+                    ClientCommand::StartScreenShare { share_id } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::StartScreenShare { share_id });
+                    }
+                    ClientCommand::SendScreenFrame { share_id, sequence, mime, width, height, data_base64, has_app_audio } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SendScreenFrame {
+                            share_id, sequence, mime, width, height, data_base64, has_app_audio,
+                        });
+                    }
+                    ClientCommand::StopScreenShare { share_id } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::StopScreenShare { share_id });
+                    }
                     ClientCommand::SwitchRoom { room_id, password, invite_code } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::SwitchRoom { room_id, password, invite_code });
                     }
@@ -1400,10 +1454,11 @@ pub async fn run_voice_session(
                             room_id, name, desc, password, max_users, min_role, parent_id,
                         });
                     }
-                    ClientCommand::UpdateServerSettings { name, max_clients } => {
+                    ClientCommand::UpdateServerSettings { name, max_clients, screen_share } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::UpdateServerSettings {
                             name,
                             max_clients,
+                            screen_share,
                         });
                     }
                     ClientCommand::CreateChannelInvite { room_id, max_uses, expires_in_secs, role } => {
@@ -1477,6 +1532,21 @@ pub async fn run_voice_session(
                     ServerControlMsg::Poked { from_user_id, from_nick, message } => {
                         let _ = event_tx.send(ClientEvent::Poked { from_user_id, from_nick, message });
                     }
+                    ServerControlMsg::ScreenShareStarted { share_id, sender_id, sender_nick, room_id, has_app_audio } => {
+                        let _ = event_tx.send(ClientEvent::ScreenShareStarted {
+                            share_id, sender_id, sender_nick, room_id, has_app_audio,
+                        });
+                    }
+                    ServerControlMsg::ScreenFrame { share_id, sender_id, room_id, sequence, mime, width, height, data_base64, has_app_audio } => {
+                        let _ = event_tx.send(ClientEvent::ScreenFrame {
+                            share_id, sender_id, room_id, sequence, mime, width, height, data_base64, has_app_audio,
+                        });
+                    }
+                    ServerControlMsg::ScreenShareStopped { share_id, sender_id, room_id } => {
+                        let _ = event_tx.send(ClientEvent::ScreenShareStopped {
+                            share_id, sender_id, room_id,
+                        });
+                    }
                     ServerControlMsg::ServerStats { stats } => {
                         let _ = event_tx.send(ClientEvent::ServerStats(stats));
                     }
@@ -1516,6 +1586,7 @@ pub async fn run_voice_session(
                         groups,
                         server_name,
                         max_clients,
+                        screen_share,
                     } => {
                         let _ = event_tx.send(ClientEvent::StateUpdated {
                             channels,
@@ -1523,6 +1594,7 @@ pub async fn run_voice_session(
                             groups,
                             server_name,
                             max_clients,
+                            screen_share,
                         });
                     }
                     ServerControlMsg::StateDelta { users, removed_user_ids, channels, groups } => {
@@ -1533,6 +1605,7 @@ pub async fn run_voice_session(
                             groups: state_cache.groups.clone(),
                             server_name: None,
                             max_clients: None,
+                            screen_share: None,
                         });
                     }
                     ServerControlMsg::ChannelInviteCreated { invite } => {
@@ -1955,7 +2028,6 @@ impl SoundboardStream {
                         prev_s = s;
                     }
                 }
-
             }
         });
 

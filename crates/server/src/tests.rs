@@ -129,8 +129,7 @@ async fn client_can_join_initial_channel_in_welcome() {
     .await
     .unwrap();
     let identity = net::ClientIdentity::load_or_create(&dir.0.join("test_identity.key")).unwrap();
-    let (endpoint, conn, _) =
-        net::connect_quic(server.local_addr(), None).await.unwrap();
+    let (endpoint, conn, _) = net::connect_quic(server.local_addr(), None).await.unwrap();
     let (mut send, mut recv) = conn.accept_bi().await.unwrap();
     let challenge = match net::recv_control(&mut recv).await.unwrap() {
         ServerControlMsg::AuthChallenge { challenge_hex } => challenge_hex,
@@ -867,6 +866,7 @@ async fn administrators_can_persist_server_settings() {
         &ClientControlMsg::UpdateServerSettings {
             name: "Denied".into(),
             max_clients: 12,
+            screen_share: None,
         },
     )
     .await
@@ -885,6 +885,7 @@ async fn administrators_can_persist_server_settings() {
         &ClientControlMsg::UpdateServerSettings {
             name: "  Test Squad  ".into(),
             max_clients: 42,
+            screen_share: None,
         },
     )
     .await

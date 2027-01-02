@@ -11,6 +11,11 @@ pub const MAX_UDP_PACKET: usize = 1200;
 pub const HEADER_LEN: usize = 16;
 
 pub const MAX_CONTROL_FRAME: usize = 3 * 1024 * 1024;
+pub const MAX_SCREEN_FRAME_BYTES: usize = 2 * 1024 * 1024;
+pub const DEFAULT_SCREEN_MAX_WIDTH: u32 = 1920;
+pub const DEFAULT_SCREEN_MAX_HEIGHT: u32 = 1080;
+pub const DEFAULT_SCREEN_MAX_FPS: u32 = 30;
+pub const DEFAULT_SCREEN_MAX_BANDWIDTH_MBPS: u32 = 12;
 pub const MAX_IMAGE_DATA_URL_LEN: usize = 2_450_000;
 pub const MAX_IMAGE_RAW_BYTES: usize = 1_800_000;
 pub const MAX_IMAGE_DIMENSION: usize = 2560;
@@ -216,6 +221,38 @@ impl Default for ServerRole {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenShareSettings {
+    pub enabled: bool,
+    pub max_width: u32,
+    pub max_height: u32,
+    pub max_fps: u32,
+    pub max_bandwidth_mbps: u32,
+}
+
+impl Default for ScreenShareSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_width: DEFAULT_SCREEN_MAX_WIDTH,
+            max_height: DEFAULT_SCREEN_MAX_HEIGHT,
+            max_fps: DEFAULT_SCREEN_MAX_FPS,
+            max_bandwidth_mbps: DEFAULT_SCREEN_MAX_BANDWIDTH_MBPS,
+        }
+    }
+}
+
+impl ScreenShareSettings {
+    pub fn sanitized(mut self) -> Self {
+        self.max_width = self.max_width.clamp(640, 7680);
+        self.max_height = self.max_height.clamp(360, 4320);
+        self.max_fps = self.max_fps.clamp(1, 60);
+        self.max_bandwidth_mbps = self.max_bandwidth_mbps.clamp(1, 100);
+        self
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UserInfo {
@@ -360,6 +397,23 @@ pub enum ClientControlMsg {
     UpdateServerSettings {
         name: String,
         max_clients: u32,
+        #[serde(default)]
+        screen_share: Option<ScreenShareSettings>,
+    },
+    StartScreenShare {
+        share_id: u64,
+    },
+    SendScreenFrame {
+        share_id: u64,
+        sequence: u32,
+        mime: String,
+        width: u32,
+        height: u32,
+        data_base64: String,
+        has_app_audio: bool,
+    },
+    StopScreenShare {
+        share_id: u64,
     },
     RotateAdminToken,
     /// Only send when `Welcome::supports_stats` is set; older servers drop unknown messages.
@@ -496,6 +550,29 @@ pub enum ServerControlMsg {
         from_nick: String,
         message: String,
     },
+    ScreenShareStarted {
+        share_id: u64,
+        sender_id: u32,
+        sender_nick: String,
+        room_id: u16,
+        has_app_audio: bool,
+    },
+    ScreenFrame {
+        share_id: u64,
+        sender_id: u32,
+        room_id: u16,
+        sequence: u32,
+        mime: String,
+        width: u32,
+        height: u32,
+        data_base64: String,
+        has_app_audio: bool,
+    },
+    ScreenShareStopped {
+        share_id: u64,
+        sender_id: u32,
+        room_id: u16,
+    },
     #[serde(rename_all = "camelCase")]
     Welcome {
         user_id: u32,
@@ -516,6 +593,8 @@ pub enum ServerControlMsg {
         max_clients: u32,
         #[serde(default)]
         supports_stats: bool,
+        #[serde(default)]
+        screen_share: ScreenShareSettings,
     },
     ServerStats {
         stats: ServerStats,
@@ -530,6 +609,8 @@ pub enum ServerControlMsg {
         server_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_clients: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen_share: Option<ScreenShareSettings>,
     },
     /// Changes since the previous state; `None` means unchanged. Sent only to
     /// clients that set `Hello::supports_delta`.

@@ -55,6 +55,8 @@ struct ServerMetaFile {
     max_clients: u32,
     #[serde(default)]
     password: String,
+    #[serde(default)]
+    screen_share: protocol::ScreenShareSettings,
 }
 
 fn default_server_name() -> String {
@@ -81,6 +83,7 @@ fn load_or_create_server_meta(path: &std::path::Path) -> ServerMetaFile {
         info: String::new(),
         max_clients: default_max_clients(),
         password: String::new(),
+        screen_share: protocol::ScreenShareSettings::default(),
     };
     if let Ok(json) = serde_json::to_string_pretty(&meta) {
         let _ = std::fs::write(path, json);
@@ -518,6 +521,7 @@ struct ServerState {
     server_name: String,
     server_info: String,
     max_clients: u32,
+    screen_share: protocol::ScreenShareSettings,
     server_password: String,
     server_info_path: PathBuf,
     admin_token: String,
@@ -1278,7 +1282,11 @@ async fn handle_client(
             .7
             .and_then(|room_id| st.channels.contains_key(&room_id).then_some(room_id))
             .or_else(|| {
-                let name = hello.8.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+                let name = hello
+                    .8
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())?;
                 st.channels
                     .iter()
                     .find_map(|(room_id, channel)| (channel.meta.name == name).then_some(*room_id))
@@ -1300,18 +1308,15 @@ async fn handle_client(
                     })
                     .unwrap_or(true);
             let not_full = role >= ServerRole::Moderator
-                || st
-                    .channels
-                    .get(&room_id)
-                    .is_none_or(|channel| {
-                        channel.meta.max_users == 0
-                            || st
-                                .clients
-                                .values()
-                                .filter(|client| client.room_id == room_id)
-                                .count()
-                                < channel.meta.max_users as usize
-                    });
+                || st.channels.get(&room_id).is_none_or(|channel| {
+                    channel.meta.max_users == 0
+                        || st
+                            .clients
+                            .values()
+                            .filter(|client| client.room_id == room_id)
+                            .count()
+                            < channel.meta.max_users as usize
+                });
 
             if allowed && password_ok && not_full {
                 if let Some(client) = st.clients.get_mut(&uid) {
@@ -1354,6 +1359,7 @@ async fn handle_client(
             server_info: st.server_info.clone(),
             max_clients: st.client_limit() as u32,
             supports_stats: true,
+            screen_share: st.screen_share,
             room_id: welcome_room_id,
             channels,
             users,
@@ -1530,7 +1536,11 @@ async fn handle_client(
                     });
                 }
             }
-            ClientControlMsg::UpdateServerSettings { name, max_clients } => {
+            ClientControlMsg::UpdateServerSettings {
+                name,
+                max_clients,
+                screen_share,
+            } => {
                 let clean_name = sanitize_str(&name, 64).replace('\n', " ");
                 if clean_name.is_empty() {
                     let _ = ctrl_tx.try_send(ServerControlMsg::Error {
@@ -1547,11 +1557,13 @@ async fn handle_client(
                     continue;
                 }
                 let max_clients = max_clients.clamp(1, MAX_CLIENTS as u32);
+                let screen_share = screen_share.unwrap_or(st.screen_share).sanitized();
                 let metadata = ServerMetaFile {
                     name: clean_name.clone(),
                     info: st.server_info.clone(),
                     max_clients,
                     password: st.server_password.clone(),
+                    screen_share,
                 };
                 let encoded = match serde_json::to_vec_pretty(&metadata) {
                     Ok(encoded) => encoded,
@@ -1570,6 +1582,7 @@ async fn handle_client(
                 }
                 st.server_name = clean_name;
                 st.max_clients = max_clients;
+                st.screen_share = screen_share;
                 st.publish_server_settings();
                 st.audit(
                     user_id,
@@ -2704,6 +2717,84 @@ async fn handle_client(
             ClientControlMsg::EditChat { .. }
             | ClientControlMsg::DeleteChat { .. }
             | ClientControlMsg::ReactChat { .. } => {}
+            ClientControlMsg::StartScreenShare { share_id } => {
+                let mut st = lock_state(&state);
+                if !st.screen_share.enabled {
+                    let _ = ctrl_tx.try_send(ServerControlMsg::Error {
+                        message: "Screen sharing is disabled by the server.".into(),
+                    });
+                    continue;
+                }
+                let (room_id, sender_nick) = match st.clients.get(&user_id) {
+                    Some(client) => (client.room_id, client.nick.clone()),
+                    None => continue,
+                };
+                for client in st.clients.values_mut() {
+                    if client.room_id == room_id {
+                        client.send_or_drop(ServerControlMsg::ScreenShareStarted {
+                            share_id,
+                            sender_id: user_id,
+                            sender_nick: sender_nick.clone(),
+                            room_id,
+                            has_app_audio: false,
+                        });
+                    }
+                }
+            }
+            ClientControlMsg::SendScreenFrame {
+                share_id,
+                sequence,
+                mime,
+                width,
+                height,
+                data_base64,
+                has_app_audio,
+            } => {
+                let mut st = lock_state(&state);
+                if !st.screen_share.enabled
+                    || data_base64.len() > protocol::MAX_CONTROL_FRAME
+                    || !matches!(mime.as_str(), "image/jpeg" | "image/webp")
+                {
+                    continue;
+                }
+                let room_id = match st.clients.get(&user_id) {
+                    Some(client) => client.room_id,
+                    None => continue,
+                };
+                let width = width.min(st.screen_share.max_width);
+                let height = height.min(st.screen_share.max_height);
+                for client in st.clients.values_mut() {
+                    if client.room_id == room_id {
+                        client.send_or_drop(ServerControlMsg::ScreenFrame {
+                            share_id,
+                            sender_id: user_id,
+                            room_id,
+                            sequence,
+                            mime: mime.clone(),
+                            width,
+                            height,
+                            data_base64: data_base64.clone(),
+                            has_app_audio,
+                        });
+                    }
+                }
+            }
+            ClientControlMsg::StopScreenShare { share_id } => {
+                let mut st = lock_state(&state);
+                let room_id = match st.clients.get(&user_id) {
+                    Some(client) => client.room_id,
+                    None => continue,
+                };
+                for client in st.clients.values_mut() {
+                    if client.room_id == room_id {
+                        client.send_or_drop(ServerControlMsg::ScreenShareStopped {
+                            share_id,
+                            sender_id: user_id,
+                            room_id,
+                        });
+                    }
+                }
+            }
             ClientControlMsg::SetStatus { muted, deafened } => {
                 let mut st = lock_state(&state);
                 if let Some(client) = st.clients.get_mut(&user_id) {
@@ -2903,6 +2994,7 @@ impl ServerHandle {
             server_name: server_meta.name,
             server_info: server_meta.info,
             max_clients: server_meta.max_clients,
+            screen_share: server_meta.screen_share.sanitized(),
             server_password: server_meta.password.trim().to_string(),
             server_info_path,
             admin_token: admin_token.clone(),

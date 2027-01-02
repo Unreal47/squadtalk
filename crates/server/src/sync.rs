@@ -183,6 +183,7 @@ impl ServerState {
                     groups: published.groups.1.clone(),
                     server_name: None,
                     max_clients: None,
+                    screen_share: None,
                 }
             };
             viewer.send_or_drop(message);
@@ -214,6 +215,7 @@ impl ServerState {
                 groups: self.published.groups.1.clone(),
                 server_name: Some(server_name.clone()),
                 max_clients: Some(max_clients),
+                screen_share: Some(self.screen_share),
             });
         }
     }
