@@ -192,7 +192,7 @@ test("switching channels only asks for a password when needed", () => {
 
 test("favorite rows connect on click and edit on context menu", () => {
     const calls = [];
-    const fav = { addr: "demo.example:9987", nick: "Demo" };
+    const fav = { addr: "demo.example:9988", nick: "Demo" };
     const context = vm.createContext({
         state: { favorites: [fav] },
         els: {
@@ -223,8 +223,8 @@ test("favorite rows connect on click and edit on context menu", () => {
 
 test("selecting a different favorite reconnects immediately", async () => {
     const calls = [];
-    const favorite = { addr: "other.example:9987", nick: "Other", password: "secret" };
-    const state = { connected: true, connecting: false, serverAddr: "old.example:9987" };
+    const favorite = { addr: "other.example:9988", nick: "Other", password: "secret" };
+    const state = { connected: true, connecting: false, serverAddr: "old.example:9988" };
     const els = {
         serverInput: element(),
         nickInput: element(),

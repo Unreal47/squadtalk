@@ -43,7 +43,7 @@ async fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     let bind_addr: SocketAddr = args
         .next()
-        .unwrap_or_else(|| "0.0.0.0:9987".to_string())
+        .unwrap_or_else(|| "0.0.0.0:9988".to_string())
         .parse()?;
     let data_dir = PathBuf::from(args.next().unwrap_or_else(|| ".".to_string()));
 

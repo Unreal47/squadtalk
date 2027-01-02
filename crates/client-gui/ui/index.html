@@ -21,7 +21,7 @@
             <form id="connect-form" class="connect-bar" autocomplete="off">
                 <label class="top-field field-server" data-i18n-title="topbar.serverTitle" title="Adres serwera (IP:PORT lub domena:PORT)">
                     <span data-i18n="topbar.server">Serwer</span>
-                    <input id="server-input" type="text" value="127.0.0.1:9987" spellcheck="false" required />
+                    <input id="server-input" type="text" value="127.0.0.1:9988" spellcheck="false" required />
                 </label>
                 <label class="top-field field-nick" data-i18n-title="topbar.nickTitle" title="Twój widoczny nick">
                     <span data-i18n="topbar.nick">Nick</span>
@@ -738,6 +738,7 @@
                     <legend data-i18n="channel.permissionsLegend">Co wolno na tym kanale</legend>
                     <label><input id="perm-can-join" type="checkbox" checked /><span data-i18n="channel.joinPermission">Wchodzenie</span></label>
                     <label><input id="perm-can-speak" type="checkbox" checked /><span data-i18n="channel.speakPermission">Mówienie</span></label>
+                    <label><input id="perm-lobby" type="checkbox" /><span data-i18n="channel.lobbyPermission">Poczekalnia — nikt nie może mówić</span></label>
                     <label><input id="perm-can-chat" type="checkbox" checked /><span data-i18n="channel.chatPermission">Pisanie</span></label>
                     <label><input id="perm-can-mute" type="checkbox" /><span data-i18n="channel.mutePermission">Wyciszanie</span></label>
                     <label><input id="perm-can-move" type="checkbox" /><span data-i18n="channel.movePermission">Przenoszenie</span></label>
@@ -769,6 +770,16 @@
                 <label class="modal-field">
                     <span data-i18n="conn.passwordOpt">Hasło serwera (opcjonalne)</span>
                     <input id="favorite-password-input" type="password" autocomplete="off" />
+                </label>
+                <label class="modal-field">
+                    <span data-i18n="fav.channel">Kanał po połączeniu</span>
+                    <select id="favorite-channel-select">
+                        <option value="" data-i18n="fav.channelDefault">Domyślny kanał</option>
+                    </select>
+                </label>
+                <label class="modal-field">
+                    <span data-i18n="fav.channelPassword">Hasło kanału (opcjonalne)</span>
+                    <input id="favorite-channel-password-input" type="password" autocomplete="off" />
                 </label>
                 <label class="modal-check">
                     <input id="favorite-auto-input" type="checkbox" />

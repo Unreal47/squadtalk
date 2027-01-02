@@ -222,7 +222,7 @@ function loadProfile() {
 const state = {
     connected: false,
     connecting: false,
-    serverAddr: localStorage.getItem("va_server_v3") || "127.0.0.1:9987",
+    serverAddr: localStorage.getItem("va_server_v3") || "127.0.0.1:9988",
     serverName: "",
     serverInfo: "",
     maxClients: 0,
@@ -256,6 +256,7 @@ const state = {
     channelMessages: [],
     favorites: loadFavorites(),
     pendingFavoriteAddr: "",
+    pendingConnectChannel: null,
     pendingPermissionChannelId: null,
     pendingChannelEditId: null,
     chatSearch: "",
@@ -403,6 +404,8 @@ const els = {
     favoriteNick: document.getElementById("favorite-nick-input"),
     favoritePassword: document.getElementById("favorite-password-input"),
     favoriteAuto: document.getElementById("favorite-auto-input"),
+    favoriteChannel: document.getElementById("favorite-channel-select"),
+    favoriteChannelPassword: document.getElementById("favorite-channel-password-input"),
     favoriteRemove: document.getElementById("favorite-remove-btn"),
     channelModal: document.getElementById("channel-modal"),
     channelForm: document.getElementById("channel-form"),
@@ -417,6 +420,7 @@ const els = {
     chParent: document.getElementById("ch-parent-input"),
     permCanJoin: document.getElementById("perm-can-join"),
     permCanSpeak: document.getElementById("perm-can-speak"),
+    permLobby: document.getElementById("perm-lobby"),
     permCanChat: document.getElementById("perm-can-chat"),
     permCanMute: document.getElementById("perm-can-mute"),
     permCanMove: document.getElementById("perm-can-move"),
@@ -906,7 +910,11 @@ async function connectFavorite(fav) {
         state.connecting = false;
     }
     renderTopbar();
-    await doConnect(fav.fingerprint || null);
+    await doConnect(fav.fingerprint || null, {
+        channelId: Number.isFinite(Number(fav.channelId)) ? Number(fav.channelId) : null,
+        channelName: fav.channelName || "",
+        channelPassword: fav.channelPassword || "",
+    });
 }
 
 function openFavoriteModal(fav) {
@@ -915,6 +923,35 @@ function openFavoriteModal(fav) {
     els.favoriteNick.value = fav.nick || "";
     els.favoritePassword.value = fav.password || "";
     els.favoriteAuto.checked = Boolean(fav.autoConnect);
+    els.favoriteChannelPassword.value = fav.channelPassword || "";
+    els.favoriteChannel.innerHTML = "";
+    const defaultOption = document.createElement("option");
+    defaultOption.value = "";
+    defaultOption.textContent = t("fav.channelDefault");
+    els.favoriteChannel.appendChild(defaultOption);
+
+    if (state.connected && state.serverAddr === fav.addr) {
+        for (const channel of state.channels) {
+            if (!channel.permissions?.canJoin) continue;
+            const option = document.createElement("option");
+            option.value = String(channel.id);
+            option.textContent = channel.parentId ? `↳ ${channel.name}` : channel.name;
+            els.favoriteChannel.appendChild(option);
+        }
+    } else if (fav.channelName) {
+        const option = document.createElement("option");
+        option.value = fav.channelId ? String(fav.channelId) : `name:${fav.channelName}`;
+        option.textContent = fav.channelName;
+        els.favoriteChannel.appendChild(option);
+    }
+
+    if (fav.channelId != null) {
+        els.favoriteChannel.value = String(fav.channelId);
+    } else if (fav.channelName) {
+        els.favoriteChannel.value = `name:${fav.channelName}`;
+    } else {
+        els.favoriteChannel.value = "";
+    }
     els.favoriteModal.classList.remove("hidden");
     els.favoriteNick.focus();
 }
@@ -933,6 +970,20 @@ els.favoriteForm.addEventListener("submit", async (e) => {
 
     fav.nick = els.favoriteNick.value.trim();
     fav.password = els.favoritePassword.value.trim();
+    fav.channelPassword = els.favoriteChannelPassword.value.trim();
+    const channelValue = els.favoriteChannel.value;
+    if (channelValue && channelValue.startsWith("name:")) {
+        fav.channelId = null;
+        fav.channelName = channelValue.slice("name:".length);
+    } else if (channelValue) {
+        fav.channelId = Number(channelValue);
+        const channel = state.channels.find((item) => item.id === fav.channelId);
+        fav.channelName = channel?.name || "";
+    } else {
+        fav.channelId = null;
+        fav.channelName = "";
+        fav.channelPassword = "";
+    }
     for (const item of state.favorites) {
         item.autoConnect = item.addr === fav.addr ? els.favoriteAuto.checked : false;
     }
@@ -1298,6 +1349,8 @@ function openChannelPermissionsModal(channel) {
     };
     els.permCanJoin.checked = permissions.canJoin;
     els.permCanSpeak.checked = permissions.canSpeak;
+    els.permLobby.checked = !permissions.canSpeak;
+    els.permCanSpeak.disabled = els.permLobby.checked;
     els.permCanChat.checked = permissions.canChat;
     els.permCanMute.checked = permissions.canMute;
     els.permCanMove.checked = permissions.canMove;
@@ -1340,6 +1393,8 @@ function openChannelModal(parentId = null) {
     els.chParent.value = parentId ? String(parentId) : "";
     els.permCanJoin.checked = true;
     els.permCanSpeak.checked = true;
+    els.permLobby.checked = false;
+    els.permCanSpeak.disabled = false;
     els.permCanChat.checked = true;
     els.permCanMute.checked = false;
     els.permCanMove.checked = false;
@@ -2610,7 +2665,7 @@ function requestSwitchRoom(ch) {
     );
 }
 
-async function doConnect(overridePin = null) {
+async function doConnect(overridePin = null, favoriteChannel = null) {
     if (!invoke) {
         pushLocalLog("err", t("log.runViaTauri"));
         return;
@@ -2624,6 +2679,12 @@ async function doConnect(overridePin = null) {
     localStorage.setItem("va_nick_v3", nick);
     state.serverAddr = server;
     state.nick = nick;
+    const favorite = findFavorite(server);
+    state.pendingConnectChannel = favoriteChannel || (favorite ? {
+        channelId: Number.isFinite(Number(favorite.channelId)) ? Number(favorite.channelId) : null,
+        channelName: favorite.channelName || "",
+        channelPassword: favorite.channelPassword || "",
+    } : null);
 
     const pin = overridePin ?? (findFavorite(server)?.fingerprint || null);
     state.connecting = true;
@@ -2896,6 +2957,15 @@ els.kickForm.addEventListener("submit", async (e) => {
     }
 });
 
+els.permLobby.addEventListener("change", () => {
+    els.permCanSpeak.disabled = els.permLobby.checked;
+    if (els.permLobby.checked) {
+        els.permCanSpeak.checked = false;
+    } else {
+        els.permCanSpeak.checked = true;
+    }
+});
+
 els.channelForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = els.chName.value.trim();
@@ -2903,7 +2973,7 @@ els.channelForm.addEventListener("submit", async (e) => {
     const maxUsers = Math.max(0, Math.min(500, Number(els.chLimit.value) || 0));
     const permissions = {
         canJoin: els.permCanJoin.checked,
-        canSpeak: els.permCanSpeak.checked,
+        canSpeak: !els.permLobby.checked && els.permCanSpeak.checked,
         canChat: els.permCanChat.checked,
         canMute: els.permCanMute.checked,
         canMove: els.permCanMove.checked,
@@ -3173,6 +3243,19 @@ async function pollState() {
             if (!wasConnected) {
                 state.selected = { kind: "channel", id: snap.roomId };
                 syncSettingsUi();
+                if (state.pendingConnectChannel) {
+                    const target = state.pendingConnectChannel;
+                    const channel = (Number.isFinite(target.channelId) && target.channelId != null)
+                        ? state.channels.find((item) => item.id === target.channelId)
+                        : state.channels.find((item) => item.name === target.channelName);
+                    state.pendingConnectChannel = null;
+                    if (channel && channel.id !== snap.roomId) {
+                        setTimeout(() => invoke?.("switch_room", {
+                            roomId: channel.id,
+                            password: target.channelPassword || null,
+                        }).catch((err) => pushLocalLog("err", String(err))), 100);
+                    }
+                }
                 if (state.reconnectRoomId) {
                     const roomId = state.reconnectRoomId;
                     state.reconnectRoomId = null;

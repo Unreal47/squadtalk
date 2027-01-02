@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 use bytes::Bytes;
 use protocol::{ClientControlMsg, PacketHeader, ServerControlMsg, ServerStats};
 
-const USAGE: &str = "squadtalk-loadtest [--server 127.0.0.1:9987] [--clients 500] [--rooms 4]
+const USAGE: &str = "squadtalk-loadtest [--server 127.0.0.1:9988] [--clients 500] [--rooms 4]
     [--speakers 10] [--seconds 30] [--ramp-ms 20] [--token ADMIN_TOKEN]
 
 Speakers are spread over the rooms (channels 1..=rooms). The server limits
@@ -49,7 +49,7 @@ struct Shared {
 
 fn options() -> Result<Options> {
     let mut options = Options {
-        server: "127.0.0.1:9987".parse()?,
+        server: "127.0.0.1:9988".parse()?,
         clients: 500,
         rooms: 4,
         speakers: 10,

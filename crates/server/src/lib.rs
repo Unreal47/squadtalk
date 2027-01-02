@@ -101,7 +101,7 @@ pub struct ServerOptions {
 impl Default for ServerOptions {
     fn default() -> Self {
         Self {
-            bind_addr: "0.0.0.0:9987".parse().unwrap(),
+            bind_addr: "0.0.0.0:9988".parse().unwrap(),
             data_dir: PathBuf::from("."),
             admin_token_override: None,
             print_stdout: true,
@@ -623,7 +623,7 @@ impl ServerState {
             }
             "speak" => {
                 self.has_permission(user_id, GroupPermission::Speak)
-                    && (role >= ServerRole::Administrator || channel.meta.permissions.can_speak)
+                    && channel.meta.permissions.can_speak
             }
             "chat" => {
                 self.has_permission(user_id, GroupPermission::Chat)

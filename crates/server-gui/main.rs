@@ -34,7 +34,7 @@ impl ServerGuiApp {
         let mut app = Self {
             rt,
             handle: None,
-            bind_input: "0.0.0.0:9987".to_string(),
+            bind_input: "0.0.0.0:9988".to_string(),
             show_token: false,
             status_error: None,
             copied_notice: None,
@@ -50,7 +50,7 @@ impl ServerGuiApp {
         let bind_addr: SocketAddr = match self.bind_input.trim().parse() {
             Ok(a) => a,
             Err(_) => {
-                self.status_error = Some("Podaj poprawny adres IP:PORT, np. 0.0.0.0:9987".into());
+                self.status_error = Some("Podaj poprawny adres IP:PORT, np. 0.0.0.0:9988".into());
                 return;
             }
         };

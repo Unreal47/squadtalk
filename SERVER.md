@@ -6,8 +6,8 @@ This guide covers installing, configuring, running, and updating the dedicated *
 
 ## Requirements & Networking
 
-* **Protocol & Port:** SquadTalk dedicated server uses **QUIC over UDP** on port `9987/udp` by default (configurable via `BIND_ADDR`).
-* **Firewall / Port Forwarding:** Make sure incoming **UDP** traffic on your chosen port (default `9987/udp`) is allowed in your OS firewall and forwarded on your router/VPS security group.
+* **Protocol & Port:** SquadTalk dedicated server uses **QUIC over UDP** on port `9988/udp` by default (configurable via `BIND_ADDR`).
+* **Firewall / Port Forwarding:** Make sure incoming **UDP** traffic on your chosen port (default `9988/udp`) is allowed in your OS firewall and forwarded on your router/VPS security group.
 
 ---
 
@@ -30,18 +30,18 @@ This guide covers installing, configuring, running, and updating the dedicated *
 Run PowerShell **as Administrator**:
 
 ```powershell
-New-NetFirewallRule -DisplayName "SquadTalk Server (UDP 9987)" `
-  -Direction Inbound -Protocol UDP -LocalPort 9987 -Action Allow
+New-NetFirewallRule -DisplayName "SquadTalk Server (UDP 9988)" `
+  -Direction Inbound -Protocol UDP -LocalPort 9988 -Action Allow
 ```
 
 ### 3. Run the Server
 
 ```powershell
 cd C:\SquadTalkServer
-.\squadtalk-server.exe 0.0.0.0:9987 C:\SquadTalkServer\data
+.\squadtalk-server.exe 0.0.0.0:9988 C:\SquadTalkServer\data
 ```
 
-* First argument (`0.0.0.0:9987`): bind IP and UDP port (default `0.0.0.0:9987`).
+* First argument (`0.0.0.0:9988`): bind IP and UDP port (default `0.0.0.0:9988`).
 * Second argument (`C:\SquadTalkServer\data`): directory where configuration, certificates, channels, and logs are stored (default `.`).
 
 On first startup, the server generates `admin_token.txt`, `server_info.json`, `channels.json`, and its TLS certificate (`server_cert.der` / `server_key.der`), and prints the owner token in the console.
@@ -52,7 +52,7 @@ Run PowerShell **as Administrator** to start the server automatically at system 
 
 ```powershell
 $action = New-ScheduledTaskAction -Execute "C:\SquadTalkServer\squadtalk-server.exe" `
-  -Argument "0.0.0.0:9987 C:\SquadTalkServer\data" `
+  -Argument "0.0.0.0:9988 C:\SquadTalkServer\data" `
   -WorkingDirectory "C:\SquadTalkServer"
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
@@ -94,11 +94,11 @@ sudo chown -R squadtalk:squadtalk /opt/squadtalk /var/lib/squadtalk
 
 * **UFW (Ubuntu / Debian):**
   ```bash
-  sudo ufw allow 9987/udp
+  sudo ufw allow 9988/udp
   ```
 * **firewalld (RHEL / Rocky / Alma / Fedora):**
   ```bash
-  sudo firewall-cmd --permanent --add-port=9987/udp
+  sudo firewall-cmd --permanent --add-port=9988/udp
   sudo firewall-cmd --reload
   ```
 
@@ -117,7 +117,7 @@ Type=simple
 User=squadtalk
 Group=squadtalk
 WorkingDirectory=/var/lib/squadtalk
-ExecStart=/opt/squadtalk/squadtalk-server 0.0.0.0:9987 /var/lib/squadtalk
+ExecStart=/opt/squadtalk/squadtalk-server 0.0.0.0:9988 /var/lib/squadtalk
 Restart=always
 RestartSec=3
 Environment=SQUADTALK_LANG=en
@@ -149,7 +149,7 @@ sudo cat /var/lib/squadtalk/admin_token.txt
 
 ## Claiming Server Ownership & Initial Setup
 
-1. Connect to your server from the **SquadTalk** desktop client (`<SERVER_IP>:9987`).
+1. Connect to your server from the **SquadTalk** desktop client (`<SERVER_IP>:9988`).
 2. Click **Admin** in the top bar (or right-click the server in the channel tree → **Log in as Admin…**).
 3. Paste the token from the server console or `admin_token.txt`.
 4. Your client identity (`identity.key`) is saved as **Owner** in `admins.json`.

@@ -672,7 +672,7 @@ fn connect(
 ) -> Result<(), String> {
     let server_trimmed = server.trim().to_string();
     if server_trimmed.is_empty() {
-        return Err("Enter server address (e.g. 127.0.0.1:9987).".into());
+        return Err("Enter server address (e.g. 127.0.0.1:9988).".into());
     }
     let mut lifecycle = state
         .session_lifecycle
