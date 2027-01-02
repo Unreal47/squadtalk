@@ -733,12 +733,16 @@
                         <option value="" data-i18n="channel.noParent">Bez kategorii</option>
                     </select>
                 </label>
+                <label class="modal-check">
+                    <input id="perm-lobby" type="checkbox" />
+                    <span data-i18n="channel.lobbyPermission">Poczekalnia — nikt nie może mówić</span>
+                </label>
                 </div>
                 <fieldset id="channel-permissions" class="permission-grid">
                     <legend data-i18n="channel.permissionsLegend">Co wolno na tym kanale</legend>
                     <label><input id="perm-can-join" type="checkbox" checked /><span data-i18n="channel.joinPermission">Wchodzenie</span></label>
                     <label><input id="perm-can-speak" type="checkbox" checked /><span data-i18n="channel.speakPermission">Mówienie</span></label>
-                    <label><input id="perm-lobby" type="checkbox" /><span data-i18n="channel.lobbyPermission">Poczekalnia — nikt nie może mówić</span></label>
+                    <label><input id="perm-lobby-permissions" type="checkbox" /><span data-i18n="channel.lobbyPermission">Poczekalnia — nikt nie może mówić</span></label>
                     <label><input id="perm-can-chat" type="checkbox" checked /><span data-i18n="channel.chatPermission">Pisanie</span></label>
                     <label><input id="perm-can-mute" type="checkbox" /><span data-i18n="channel.mutePermission">Wyciszanie</span></label>
                     <label><input id="perm-can-move" type="checkbox" /><span data-i18n="channel.movePermission">Przenoszenie</span></label>

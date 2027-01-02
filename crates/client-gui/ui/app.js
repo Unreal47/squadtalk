@@ -421,6 +421,7 @@ const els = {
     permCanJoin: document.getElementById("perm-can-join"),
     permCanSpeak: document.getElementById("perm-can-speak"),
     permLobby: document.getElementById("perm-lobby"),
+    permLobbyPermissions: document.getElementById("perm-lobby-permissions"),
     permCanChat: document.getElementById("perm-can-chat"),
     permCanMute: document.getElementById("perm-can-mute"),
     permCanMove: document.getElementById("perm-can-move"),
@@ -1303,6 +1304,9 @@ function openChannelEditModal(channel) {
     els.chPass.value = "";
     els.chLimit.value = String(channel.maxUsers || 0);
     els.chRole.value = (channel.minRole || "user").toLowerCase();
+    els.permLobby.checked = !channel.permissions?.canSpeak;
+    els.permLobbyPermissions.checked = els.permLobby.checked;
+    els.permCanSpeak.disabled = els.permLobby.checked;
     els.chParent.innerHTML = "";
     const noParent = document.createElement("option");
     noParent.value = "";
@@ -1350,6 +1354,7 @@ function openChannelPermissionsModal(channel) {
     els.permCanJoin.checked = permissions.canJoin;
     els.permCanSpeak.checked = permissions.canSpeak;
     els.permLobby.checked = !permissions.canSpeak;
+    els.permLobbyPermissions.checked = !permissions.canSpeak;
     els.permCanSpeak.disabled = els.permLobby.checked;
     els.permCanChat.checked = permissions.canChat;
     els.permCanMute.checked = permissions.canMute;
@@ -1394,6 +1399,7 @@ function openChannelModal(parentId = null) {
     els.permCanJoin.checked = true;
     els.permCanSpeak.checked = true;
     els.permLobby.checked = false;
+    els.permLobbyPermissions.checked = false;
     els.permCanSpeak.disabled = false;
     els.permCanChat.checked = true;
     els.permCanMute.checked = false;
@@ -2962,7 +2968,17 @@ els.kickForm.addEventListener("submit", async (e) => {
 
 els.permLobby.addEventListener("change", () => {
     els.permCanSpeak.disabled = els.permLobby.checked;
+    els.permLobbyPermissions.checked = els.permLobby.checked;
     if (els.permLobby.checked) {
+        els.permCanSpeak.checked = false;
+    } else {
+        els.permCanSpeak.checked = true;
+    }
+});
+els.permLobbyPermissions.addEventListener("change", () => {
+    els.permLobby.checked = els.permLobbyPermissions.checked;
+    els.permCanSpeak.disabled = els.permLobbyPermissions.checked;
+    if (els.permLobbyPermissions.checked) {
         els.permCanSpeak.checked = false;
     } else {
         els.permCanSpeak.checked = true;
@@ -2976,7 +2992,7 @@ els.channelForm.addEventListener("submit", async (e) => {
     const maxUsers = Math.max(0, Math.min(500, Number(els.chLimit.value) || 0));
     const permissions = {
         canJoin: els.permCanJoin.checked,
-        canSpeak: !els.permLobby.checked && els.permCanSpeak.checked,
+        canSpeak: !(state.pendingPermissionChannelId ? els.permLobbyPermissions.checked : els.permLobby.checked) && els.permCanSpeak.checked,
         canChat: els.permCanChat.checked,
         canMute: els.permCanMute.checked,
         canMove: els.permCanMove.checked,
@@ -2995,6 +3011,15 @@ els.channelForm.addEventListener("submit", async (e) => {
                 maxUsers,
                 minRole: els.chRole.value,
                 parentId: els.chParent.value ? Number(els.chParent.value) : null,
+            });
+            await invoke?.("update_channel_permissions", {
+                roomId: state.pendingChannelEditId,
+                canJoin: channel?.permissions?.canJoin ?? true,
+                canSpeak: !els.permLobby.checked,
+                canChat: channel?.permissions?.canChat ?? true,
+                canMute: channel?.permissions?.canMute ?? false,
+                canMove: channel?.permissions?.canMove ?? false,
+                canManage: channel?.permissions?.canManage ?? false,
             });
             state.pendingChannelEditId = null;
             els.channelModal.classList.add("hidden");
