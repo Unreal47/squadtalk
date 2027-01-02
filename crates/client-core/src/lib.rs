@@ -1679,17 +1679,19 @@ pub async fn run_voice_session(
                         *s = (*s * effective_gain).tanh();
                     }
 
-                    if audio.speech_guard_strength > 0.01 {
-                        speech_guard.process_frame(&mut pcm_in);
-                    }
-
-                    latest_mic_level = rms_level(&pcm_in);
+                    let vad_mic_level = rms_level(&pcm_in);
                     if mic_test_enabled {
                         if !deafened && loopback_queue.len() < SAMPLE_RATE as usize {
                             loopback_queue.extend(pcm_in.iter().copied());
                         }
                         continue;
                     }
+
+                    if audio.speech_guard_strength > 0.01 {
+                        speech_guard.process_frame(&mut pcm_in);
+                    }
+
+                    latest_mic_level = vad_mic_level;
 
                     if audio.ptt_enabled {
                         if ptt_down {

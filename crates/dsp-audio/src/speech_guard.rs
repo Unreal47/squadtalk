@@ -178,10 +178,9 @@ impl SpeechGuard {
         let end_gain = target_gain;
 
         for (i, s) in samples.iter_mut().enumerate() {
-            let hp = self.hpf.process(*s);
             let t = (i as f32 + 1.0) / denom;
             let g = start_gain + (end_gain - start_gain) * t;
-            *s = (hp * g).tanh();
+            *s = (*s * g).tanh();
         }
         self.gate_gain = end_gain;
 
@@ -207,11 +206,12 @@ mod tests {
             hold_frames: 12,
         });
         let mut frame = [0.002_f32; FRAME_SAMPLES];
+        let input_rms = rms(&frame);
 
         let detected = guard.process_frame(&mut frame);
 
         assert!(!detected);
-        assert!(rms(&frame) < 0.001);
+        assert!(rms(&frame) < input_rms);
     }
 
     #[test]
