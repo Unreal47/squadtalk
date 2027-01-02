@@ -492,6 +492,7 @@
   "screenShare.button": "Udostępnij",
   "screenShare.buttonTitle": "Udostępnij ekran lub okno",
   "screenShare.previewTitle": "Udostępnianie ekranu",
+  "screenShare.fullscreen": "Pełny ekran",
   "screenShare.sharingFrom": "Udostępnia: {nick}",
   "screenShare.enabled": "Udostępnianie ekranu",
   "screenShare.maxWidth": "Maks. szerokość (px)",

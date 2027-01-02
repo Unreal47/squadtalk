@@ -412,6 +412,12 @@ pub enum ClientControlMsg {
         data_base64: String,
         has_app_audio: bool,
     },
+    SendScreenAudioFrame {
+        share_id: u64,
+        sequence: u32,
+        sample_rate: u32,
+        pcm_s16le_base64: String,
+    },
     StopScreenShare {
         share_id: u64,
     },
@@ -567,6 +573,14 @@ pub enum ServerControlMsg {
         height: u32,
         data_base64: String,
         has_app_audio: bool,
+    },
+    ScreenAudioFrame {
+        share_id: u64,
+        sender_id: u32,
+        room_id: u16,
+        sequence: u32,
+        sample_rate: u32,
+        pcm_s16le_base64: String,
     },
     ScreenShareStopped {
         share_id: u64,

@@ -1463,7 +1463,11 @@ async fn handle_client(
     let uid_str = user_id.to_string();
 
     while let Ok(msg) = net::recv_control::<ClientControlMsg>(&mut recv).await {
-        let is_screen_frame = matches!(msg, ClientControlMsg::SendScreenFrame { .. });
+        let is_screen_frame = matches!(
+            msg,
+            ClientControlMsg::SendScreenFrame { .. }
+                | ClientControlMsg::SendScreenAudioFrame { .. }
+        );
         if !is_screen_frame && !ctrl_rl.allow() {
             let _ = ctrl_tx.try_send(ServerControlMsg::Error {
                 message: tr.t("err.rate_limit"),
@@ -2776,6 +2780,36 @@ async fn handle_client(
                             height,
                             data_base64: data_base64.clone(),
                             has_app_audio,
+                        });
+                    }
+                }
+            }
+            ClientControlMsg::SendScreenAudioFrame {
+                share_id,
+                sequence,
+                sample_rate,
+                pcm_s16le_base64,
+            } => {
+                let mut st = lock_state(&state);
+                if !st.screen_share.enabled
+                    || pcm_s16le_base64.len() > 65536
+                    || !(8000..=48000).contains(&sample_rate)
+                {
+                    continue;
+                }
+                let room_id = match st.clients.get(&user_id) {
+                    Some(client) => client.room_id,
+                    None => continue,
+                };
+                for client in st.clients.values_mut() {
+                    if client.room_id == room_id {
+                        client.send_or_drop(ServerControlMsg::ScreenAudioFrame {
+                            share_id,
+                            sender_id: user_id,
+                            room_id,
+                            sequence,
+                            sample_rate,
+                            pcm_s16le_base64: pcm_s16le_base64.clone(),
                         });
                     }
                 }

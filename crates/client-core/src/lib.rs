@@ -412,6 +412,12 @@ pub enum ClientCommand {
         data_base64: String,
         has_app_audio: bool,
     },
+    SendScreenAudioFrame {
+        share_id: u64,
+        sequence: u32,
+        sample_rate: u32,
+        pcm_s16le_base64: String,
+    },
     StopScreenShare {
         share_id: u64,
     },
@@ -541,6 +547,14 @@ pub enum ClientEvent {
         height: u32,
         data_base64: String,
         has_app_audio: bool,
+    },
+    ScreenAudioFrame {
+        share_id: u64,
+        sender_id: u32,
+        room_id: u16,
+        sequence: u32,
+        sample_rate: u32,
+        pcm_s16le_base64: String,
     },
     ScreenShareStopped {
         share_id: u64,
@@ -1429,6 +1443,11 @@ pub async fn run_voice_session(
                             share_id, sequence, mime, width, height, data_base64, has_app_audio,
                         });
                     }
+                    ClientCommand::SendScreenAudioFrame { share_id, sequence, sample_rate, pcm_s16le_base64 } => {
+                        let _ = out_ctrl_tx.send(ClientControlMsg::SendScreenAudioFrame {
+                            share_id, sequence, sample_rate, pcm_s16le_base64,
+                        });
+                    }
                     ClientCommand::StopScreenShare { share_id } => {
                         let _ = out_ctrl_tx.send(ClientControlMsg::StopScreenShare { share_id });
                     }
@@ -1540,6 +1559,11 @@ pub async fn run_voice_session(
                     ServerControlMsg::ScreenFrame { share_id, sender_id, room_id, sequence, mime, width, height, data_base64, has_app_audio } => {
                         let _ = event_tx.send(ClientEvent::ScreenFrame {
                             share_id, sender_id, room_id, sequence, mime, width, height, data_base64, has_app_audio,
+                        });
+                    }
+                    ServerControlMsg::ScreenAudioFrame { share_id, sender_id, room_id, sequence, sample_rate, pcm_s16le_base64 } => {
+                        let _ = event_tx.send(ClientEvent::ScreenAudioFrame {
+                            share_id, sender_id, room_id, sequence, sample_rate, pcm_s16le_base64,
                         });
                     }
                     ServerControlMsg::ScreenShareStopped { share_id, sender_id, room_id } => {

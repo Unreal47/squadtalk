@@ -875,6 +875,17 @@ async fn screen_frames_bypass_control_request_limit() {
         .await
         .unwrap();
     }
+    net::send_control(
+        &mut sender_send,
+        &ClientControlMsg::SendScreenAudioFrame {
+            share_id: 42,
+            sequence: 7,
+            sample_rate: 48000,
+            pcm_s16le_base64: "aGVsbG8=".into(),
+        },
+    )
+    .await
+    .unwrap();
 
     let frame = receive_matching(&mut viewer_recv, |msg| {
         matches!(msg, ServerControlMsg::ScreenFrame { sequence: 29, .. })
@@ -887,6 +898,19 @@ async fn screen_frames_bypass_control_request_limit() {
             sequence: 29,
             width: 1280,
             height: 720,
+            ..
+        }
+    ));
+    let audio = receive_matching(&mut viewer_recv, |msg| {
+        matches!(msg, ServerControlMsg::ScreenAudioFrame { sequence: 7, .. })
+    })
+    .await;
+    assert!(matches!(
+        audio,
+        ServerControlMsg::ScreenAudioFrame {
+            share_id: 42,
+            sequence: 7,
+            sample_rate: 48000,
             ..
         }
     ));

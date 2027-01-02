@@ -4546,10 +4546,18 @@ function showPokeModal(payload) {
   const image = document.getElementById("screen-share-image");
   const title = document.getElementById("screen-share-title");
   const closeButton = document.getElementById("screen-share-close");
+  const fullscreenButton = document.getElementById("screen-share-fullscreen");
   let stream = null;
   let video = null;
   let canvas = null;
   let timer = null;
+  let audioContext = null;
+  let audioProcessor = null;
+  let audioSource = null;
+  let receiveAudioContext = null;
+  let receiveAudioNextTime = 0;
+  let audioSequence = 0;
+  let audioQueue = new Float32Array(0);
   let shareId = null;
   let sequence = 0;
 
@@ -4557,6 +4565,18 @@ function showPokeModal(payload) {
     if (timer) {
       clearInterval(timer);
       timer = null;
+    }
+    if (audioProcessor) {
+      audioProcessor.disconnect();
+      audioProcessor = null;
+    }
+    if (audioSource) {
+      audioSource.disconnect();
+      audioSource = null;
+    }
+    if (audioContext) {
+      audioContext.close().catch(() => {});
+      audioContext = null;
     }
     if (stream) {
       stream.getTracks().forEach(track => track.stop());
@@ -4607,6 +4627,45 @@ function showPokeModal(payload) {
 
       const appAudioTrack = stream.getAudioTracks()[0];
       const hasAppAudio = !!appAudioTrack;
+      if (appAudioTrack) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+        const audioDestination = audioContext.createMediaStreamSource(
+          new MediaStream([appAudioTrack])
+        );
+        audioSource = audioDestination;
+        audioProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+        audioProcessor.onaudioprocess = (event) => {
+          if (shareId === null) return;
+          const input = event.inputBuffer.getChannelData(0);
+          const combined = new Float32Array(audioQueue.length + input.length);
+          combined.set(audioQueue);
+          combined.set(input, audioQueue.length);
+          audioQueue = combined;
+
+          while (audioQueue.length >= 960) {
+            const pcm = audioQueue.slice(0, 960);
+            audioQueue = audioQueue.slice(960);
+            const bytes = new Uint8Array(960 * 2);
+            const view = new DataView(bytes.buffer);
+            for (let i = 0; i < pcm.length; i++) {
+              const sample = Math.max(-1, Math.min(1, pcm[i]));
+              view.setInt16(i * 2, sample < 0 ? sample * 32768 : sample * 32767, true);
+            }
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 8192) {
+              binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+            }
+            inv("send_screen_audio_frame", {
+              shareId,
+              sequence: audioSequence++,
+              sampleRate: 48000,
+              pcmS16leBase64: btoa(binary),
+            }).catch(console.error);
+          }
+        };
+        audioSource.connect(audioProcessor);
+        audioProcessor.connect(audioContext.destination);
+      }
       const settings = videoTrack.getSettings();
       const fps = Math.max(1, Math.min(state.screenShare?.maxFps || 30, Number(settings.frameRate) || 30));
       timer = setInterval(async () => {
@@ -4655,6 +4714,14 @@ function showPokeModal(payload) {
   closeButton?.addEventListener("click", () => {
     overlay?.classList.add("hidden");
   });
+  fullscreenButton?.addEventListener("click", async () => {
+    try {
+      if (overlay?.requestFullscreen) await overlay.requestFullscreen();
+      else if (overlay?.webkitRequestFullscreen) overlay.webkitRequestFullscreen();
+    } catch (err) {
+      console.error("[screen-share] fullscreen failed:", err);
+    }
+  });
 
   const listen = getListen();
   if (listen) {
@@ -4668,6 +4735,36 @@ function showPokeModal(payload) {
       if (!payload?.dataBase64 || !image || !overlay) return;
       image.src = `data:${payload.mime || "image/jpeg"};base64,${payload.dataBase64}`;
       overlay.classList.remove("hidden");
+    });
+    listen("squad:screen-audio-frame", ({ payload }) => {
+      if (!payload?.pcmS16leBase64) return;
+      try {
+        if (!receiveAudioContext) {
+          receiveAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+          receiveAudioNextTime = receiveAudioContext.currentTime;
+        }
+        if (receiveAudioContext.state === "suspended") receiveAudioContext.resume();
+        const binary = atob(payload.pcmS16leBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const view = new DataView(bytes.buffer);
+        const sampleCount = Math.floor(bytes.length / 2);
+        const buffer = receiveAudioContext.createBuffer(1, sampleCount, payload.sampleRate || 48000);
+        const samples = buffer.getChannelData(0);
+        for (let i = 0; i < sampleCount; i++) {
+          const value = view.getInt16(i * 2, true);
+          samples[i] = value / (value < 0 ? 32768 : 32767);
+        }
+        const source = receiveAudioContext.createBufferSource();
+        source.buffer = buffer;
+        source.connect(receiveAudioContext.destination);
+        const now = receiveAudioContext.currentTime;
+        if (receiveAudioNextTime < now) receiveAudioNextTime = now;
+        source.start(receiveAudioNextTime);
+        receiveAudioNextTime += buffer.duration;
+      } catch (err) {
+        console.error("[screen-share] audio playback failed:", err);
+      }
     });
     listen("squad:screen-share-stopped", () => {
       overlay?.classList.add("hidden");

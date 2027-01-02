@@ -4,6 +4,13 @@ All notable changes to SquadTalk are documented in this file.
 
 If you found a bug, give me all informations in https://github.com/Unreal47/squadtalk/discussions/4
 
+## [0.5.73] - 2027-01-02
+
+### Changes
+- Fixed screen sharing preview to support fullscreen viewing without cropping.
+- Added separate application/game audio playback for screen shares without mixing in the microphone.
+- Added fullscreen and close controls to the shared-screen preview.
+
 ## [0.5.72] - 2027-01-02
 
 ### Changes

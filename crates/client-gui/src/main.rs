@@ -1089,6 +1089,26 @@ fn connect(
                         }),
                     );
                 }
+                ClientEvent::ScreenAudioFrame {
+                    share_id,
+                    sender_id,
+                    room_id,
+                    sequence,
+                    sample_rate,
+                    pcm_s16le_base64,
+                } => {
+                    let _ = app_for_ev.emit(
+                        "squad:screen-audio-frame",
+                        serde_json::json!({
+                            "shareId": share_id,
+                            "senderId": sender_id,
+                            "roomId": room_id,
+                            "sequence": sequence,
+                            "sampleRate": sample_rate,
+                            "pcmS16leBase64": pcm_s16le_base64,
+                        }),
+                    );
+                }
                 ClientEvent::ScreenShareStopped {
                     share_id,
                     sender_id,
@@ -1642,6 +1662,25 @@ fn send_screen_frame(
             height,
             data_base64,
             has_app_audio,
+        },
+    )
+}
+
+#[tauri::command]
+fn send_screen_audio_frame(
+    share_id: u64,
+    sequence: u32,
+    sample_rate: u32,
+    pcm_s16le_base64: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        ClientCommand::SendScreenAudioFrame {
+            share_id,
+            sequence,
+            sample_rate,
+            pcm_s16le_base64,
         },
     )
 }
@@ -2502,6 +2541,7 @@ fn main() {
             update_server_settings,
             start_screen_share,
             send_screen_frame,
+            send_screen_audio_frame,
             stop_screen_share,
             kick_user,
             ban_user,

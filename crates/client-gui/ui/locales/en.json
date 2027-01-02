@@ -492,6 +492,7 @@
   "screenShare.button": "Share",
   "screenShare.buttonTitle": "Share screen or window",
   "screenShare.previewTitle": "Screen sharing",
+  "screenShare.fullscreen": "Fullscreen",
   "screenShare.sharingFrom": "Sharing: {nick}",
   "screenShare.enabled": "Screen sharing",
   "screenShare.maxWidth": "Maximum width (px)",
